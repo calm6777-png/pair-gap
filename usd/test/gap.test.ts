@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { latestGapZ, nextAlert, type Bar, type Side } from "../src/lib/gap.ts";
+import { bothZ, latestGapZ, nextAlert, type Bar, type Side } from "../src/lib/gap.ts";
 
 const H = 3600e3;
 const bars = (closes: number[], start = 0): Bar[] => closes.map((c, i) => ({ t: start + i * H, c }));
@@ -50,4 +50,27 @@ test("알림: 기준을 넘을 때 한 번, 평소 수준으로 돌아와야 다
 test("청산 기준이 진입 기준에 붙어 있어도 매번 알리지 않음", () => {
   assert.deepEqual(nextAlert("h", 2.1, 2, 3), { side: "h", alert: null });
   assert.deepEqual(nextAlert("h", 1.4, 2, 3), { side: null, alert: null });
+});
+
+test("동시 알림: 15분봉과 1시간봉이 같은 쪽으로 함께 넘을 때만", () => {
+  assert.equal(bothZ(2.4, 2.1), 2.1);
+  assert.equal(bothZ(-2.2, -3), -2.2);
+  assert.equal(bothZ(2.5, -2.5), 0); // 방향이 다르면 0
+  assert.equal(bothZ(0, 3), 0);
+  let side: Side = null;
+  const run = (m15: number, h1: number) => {
+    const r = nextAlert(side, bothZ(m15, h1), 2, 0.5);
+    side = r.side;
+    return r.alert;
+  };
+  assert.equal(run(2.5, 1.8), null); // 15분봉만
+  assert.equal(run(1.2, 2.3), null); // 1시간봉만
+  assert.equal(run(2.1, 2.3), "h");
+  assert.equal(run(2.6, 2.2), null); // 아직 같은 신호
+  assert.equal(run(1.5, 2.4), null); // 15분봉이 기준 아래로 잠깐 내려왔다가
+  assert.equal(run(2.2, 2.4), null); // 다시 넘어도 알리지 않음
+  assert.equal(run(0.3, 2.4), null); // 15분봉이 평소 수준 → 대기
+  assert.equal(run(2.0, 2.4), "h");
+  assert.equal(run(-2.5, 2.4), null); // 방향이 다르면 알리지 않음
+  assert.equal(run(-2.5, -2.0), "s");
 });

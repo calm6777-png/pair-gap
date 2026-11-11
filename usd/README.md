@@ -40,7 +40,7 @@ npm run deploy         # → https://dollar.calm6777.workers.dev (저장소 전�
 | `src/worker/index.ts` | `/api/market?p=hist\|live`(Yahoo 시세 묶음), `/api/calendar`, `/api/news`. 메모리 캐시 + 엣지 캐시, 실패 시 마지막 값 사용, GitHub Pages 출처 CORS 허용 |
 | `src/worker/calendar.ts` | FXStreet(실패 시 Forex Factory) 일정에서 미국·중국(중간 이상), 일본·유로존(높음)만 골라 한글 제목을 붙임 |
 | `src/worker/news.ts` | Bing(실패 시 Google) 뉴스 RSS '원달러 환율' |
-| `src/worker/gap-alert.ts`, `src/lib/gap.ts` | 갭 차트 1시간봉 신호 알림: `/api/push/key·sub·unsub·test`, 5분마다 갭 점수 계산·알림 규칙 |
+| `src/worker/gap-alert.ts`, `src/lib/gap.ts` | 갭 차트 신호 알림(1시간봉 또는 15분·1시간 동시): `/api/push/key·sub·unsub·test`, 5분마다 갭 점수 계산·알림 규칙 |
 | `src/worker/push.ts` | Web Push 발송(VAPID 서명, aes128gcm 암호화, WebCrypto만 사용) |
 | `src/lib/market.ts` | Yahoo 응답 → KST 시계열, 16:00 기준 값(`asOf`), 서울 세션 일봉 |
 | `src/lib/indicators.ts` | SMA·EMA·RSI·MACD·볼린저·ATR·피벗·상관·릿지 회귀 |

@@ -8,7 +8,7 @@ self.addEventListener('push',e=>{
   e.waitUntil(self.registration.showNotification(m.title||'갭 알림',{body:m.body||'',tag:m.tag,renotify:!!m.tag,data:{url}}));
 });
 
-// 알림을 누르면 열려 있는 갭 차트로 가고(1시간봉으로 바꿔서), 없으면 새로 엽니다.
+// 알림을 누르면 열려 있는 갭 차트로 가고(알림에 적힌 캔들 간격으로 바꿔서), 없으면 새로 엽니다.
 self.addEventListener('notificationclick',e=>{
   e.notification.close();
   const url=(e.notification.data&&e.notification.data.url)||self.registration.scope,path=new URL(url).pathname;

@@ -79,6 +79,8 @@ h2{font-size:16px;font-weight:700;margin:0}
 .atitle{font-weight:700}
 .asub{font-size:13px;color:var(--fg2)}
 .arow .btn{flex:none}
+.alarm .seg{align-self:flex-start}
+.alarm .num{color:var(--fg)}
 /* chart */
 .chead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -177,9 +179,13 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
 
   <section class="panel alarm" aria-label="신호 알림">
     <div class="arow">
-      <div><div class="atitle">1시간봉 신호 알림</div><div class="asub" id="aState">확인 중…</div></div>
+      <div><div class="atitle">신호 알림</div><div class="asub" id="aState">확인 중…</div></div>
       <button type="button" class="btn primary" id="aToggle">알림 켜기</button>
     </div>
+    <div class="seg" role="group" aria-label="알림 조건" id="aMode">
+      <button type="button" data-mode="1h" aria-pressed="true">1시간봉</button><button type="button" data-mode="both">15분+1시간 동시</button>
+    </div>
+    <div class="asub" id="aNow" hidden></div>
     <p class="hint" id="aHint" hidden></p>
     <button type="button" class="btn" id="aTest" style="align-self:flex-start" hidden>테스트 알림 보내기</button>
   </section>
@@ -267,7 +273,7 @@ const kst=(t,withDate=true)=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/
 const pct=(v,d=1)=>(v>=0?'+':'')+(v*100).toFixed(d)+'%';
 const usd=v=>'$'+(v>=100?v.toFixed(2):v.toFixed(3));
 
-// 신호 알림을 눌러 열면 ?iv=1h 로 1시간봉을 보여 줍니다.
+// 신호 알림을 눌러 열면 ?iv=1h(동시 알림은 ?iv=15m)로 그 간격을 보여 줍니다.
 const qIv=new URLSearchParams(location.search).get('iv');
 let iv=IV[qIv]?qIv:store.get('hlgap.iv')||'15m';
 let coinS=store.get('hlgap.cS')||'xyz:SMSN', coinH=store.get('hlgap.cH')||'xyz:SKHX';
@@ -276,6 +282,8 @@ let cS=new Map(), cH=new Map();   // t -> {t,T,o,h,l,c}
 let rows=[];                      // merged {t,T,s,h,S,H}: s·h는 종가, S·H는 각 종목 캔들
 let news=[];try{news=JSON.parse(store.get('hlgap.news')||'[]')}catch(e){}
 let sel=null,hoverI=null,ws=null,lastMsg=0,ctx={};
+// 알림 조건: '1h' = 1시간봉만, 'both' = 15분봉과 1시간봉이 함께 넘을 때. liveZ는 차트가 보고 있는 간격의 지금 갭 점수, sideZ는 다른 간격의 값입니다.
+let alarmMode=store.get('hlgap.amode')==='both'?'both':'1h',liveZ=null,sideZ={};
 
 /* ---------- data ---------- */
 async function post(body){
@@ -543,7 +551,7 @@ $('newsForm').addEventListener('submit',ev=>{ev.preventDefault();const ti=$('nTi
 
 /* ---------- render ---------- */
 function render(){
-  if(rows.length<30){main=null;lastDraw=null;$('chart').innerHTML='<p class="empty">캔들을 기다리는 중입니다.</p>';$('vinfo').textContent='';return}
+  if(rows.length<30){main=null;lastDraw=null;liveZ=null;drawAlarmNow();$('chart').innerHTML='<p class="empty">캔들을 기다리는 중입니다.</p>';$('vinfo').textContent='';return}
   const st=compute(),n=rows.length,E=+$('entry').value||2,X=+$('exit').value,S=+$('stop').value||99;
   const from=Math.min(n-10,st.W-1);
   const ivMin=IV[iv]/60e3;$('winHint').textContent=`지금 설정은 최근 ${st.W}개 캔들 ≈ ${(st.W*ivMin/60).toFixed(1)}시간을 ‘평소’로 봅니다.`;
@@ -558,6 +566,7 @@ function render(){
   $('hVerdict').innerHTML=v;$('hLine').textContent=line;
   $('hZ').textContent=(zl>0?'+':'')+zl.toFixed(2);$('hDev').textContent=pct(dev,2);$('hRatio').textContent=ratio.toFixed(4);
   $('pS').textContent=usd(rows[n-1].s);$('pH').textContent=usd(rows[n-1].h);
+  liveZ=zl;drawAlarmNow();
   const G=Math.max(3,E+1),seg=w=>`${w/(2*G)*100}%`;
   $('gBar').innerHTML=`<span style="width:${seg(G-E)};background:var(--sam);opacity:.55"></span><span style="width:${seg(2*E)};background:var(--grid)"></span><span style="width:${seg(G-E)};background:var(--hyn);opacity:.55"></span>`;
   $('gMk').style.left=`${(Math.max(-G,Math.min(G,zl))+G)/(2*G)*100}%`;
@@ -571,16 +580,17 @@ function render(){
   $('trades').innerHTML=bt.trades.length?`<table><thead><tr><th>진입</th><th>청산</th><th>포지션</th><th>수익</th></tr></thead><tbody>${bt.trades.slice().reverse().map(t=>`<tr><td>${kst(t.in)}</td><td>${t.out?kst(t.out):'보유 중'}${t.stop?' (손절)':''}</td><td>${t.dir<0?'SKHX숏 SMSN롱':'SMSN숏 SKHX롱'}</td><td class="${t.ret>=0?'pos':'neg'}">${pct(t.ret,2)}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">이 범위에서는 신호가 없었습니다.</p>';
 }
 function setIv(v){iv=v;store.set('hlgap.iv',v);loadSpan();[...$('ivSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.iv===v))}
-$('ivSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.iv===iv)return;setIv(b.dataset.iv);hoverI=null;rows=[];render();loadHistory()});
+$('ivSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.iv===iv)return;sideZ[iv]=liveZ;setIv(b.dataset.iv);hoverI=null;rows=[];render();loadHistory();loadSideZ()});
 ['win','entry','exit','stop','fee'].forEach(id=>$(id).addEventListener('change',render));
-['win','entry','exit','stop'].forEach(id=>$(id).addEventListener('change',()=>{drawAlarm();syncAlarm()}));
-$('bReload').addEventListener('click',()=>{coinS=$('cS').value.trim();coinH=$('cH').value.trim();store.set('hlgap.cS',coinS);store.set('hlgap.cH',coinH);rows=[];view.end=0;view.rightT=null;loadHistory();syncAlarm()});
+['win','entry','exit','stop'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='win'){sideZ={};loadSideZ()}drawAlarm();syncAlarm()}));
+$('bReload').addEventListener('click',()=>{coinS=$('cS').value.trim();coinH=$('cH').value.trim();store.set('hlgap.cS',coinS);store.set('hlgap.cH',coinH);rows=[];view.end=0;view.rightT=null;loadHistory();syncAlarm();sideZ={};loadSideZ()});
 
-/* ---------- 1시간봉 신호 알림 (휴대폰 푸시) ---------- */
-// Cloudflare Worker가 5분마다 1시간봉 갭 점수를 계산해, 이 기기의 진입 기준을 넘으면 푸시를 보냅니다.
-// 화면을 닫아 둬도 옵니다. 기준(평소 길이·진입·청산·손절·종목)은 켤 때와 바꿀 때마다 서버에 함께 보냅니다.
+/* ---------- 신호 알림 (휴대폰 푸시) ---------- */
+// Cloudflare Worker가 5분마다 갭 점수를 계산해, 이 기기의 진입 기준을 넘으면 푸시를 보냅니다.
+// 조건은 1시간봉만 보거나, 15분봉과 1시간봉이 같은 쪽으로 함께 넘을 때만 알리거나 둘 중 하나입니다.
+// 화면을 닫아 둬도 옵니다. 조건과 기준(평소 길이·진입·청산·손절·종목)은 켤 때와 바꿀 때마다 서버에 함께 보냅니다.
 const PUSH_API=location.hostname.endsWith('github.io')?'https://dollar.calm6777.workers.dev':'';
-const alarmCfg=()=>({W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:+$('entry').value||2,X:+$('exit').value||0,S:+$('stop').value||99,coinS,coinH});
+const alarmCfg=()=>({W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:+$('entry').value||2,X:+$('exit').value||0,S:+$('stop').value||99,coinS,coinH,mode:alarmMode});
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const pushOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
@@ -592,11 +602,36 @@ async function pushApi(path,body){
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'HTTP '+r.status);return j;
 }
 function drawAlarm(msg){
-  const on=!!alarmSub,E=alarmCfg().E;
-  $('aState').textContent=on?`켜짐 · 갭 점수가 ±${E}를 넘으면 이 기기로 알려 드려요(5분마다 확인).`:`꺼짐 · 켜면 1시간봉 갭 점수가 ±${E}를 넘을 때 화면을 닫아 둬도 알려 드려요.`;
+  const on=!!alarmSub,E=alarmCfg().E,what=alarmMode==='both'?`15분봉과 1시간봉 갭 점수가 같은 쪽으로 함께 ±${E}를`:`1시간봉 갭 점수가 ±${E}를`;
+  $('aState').textContent=on?`켜짐 · ${what} 넘으면 이 기기로 알려 드려요(5분마다 확인).`:`꺼짐 · 켜면 ${what} 넘을 때 화면을 닫아 둬도 알려 드려요.`;
   $('aToggle').textContent=on?'끄기':'알림 켜기';$('aToggle').classList.toggle('primary',!on);$('aTest').hidden=!on;
   $('aHint').textContent=msg||'';$('aHint').hidden=!msg;
+  drawAlarmNow();
 }
+// 동시 알림일 때 15분봉·1시간봉 갭 점수를 나란히 보여 줍니다. 차트가 보고 있는 간격은 실시간 값, 다른 간격은 1분마다 받아 온 값입니다.
+function drawAlarmNow(){
+  const el=$('aNow');el.hidden=alarmMode!=='both';if(el.hidden)return;
+  const E=alarmCfg().E,pick=v=>iv===v&&liveZ!=null?liveZ:sideZ[v],a=pick('15m'),b=pick('1h'),f=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2);
+  const st=a==null||b==null?'':a>=E&&b>=E?' · 둘 다 넘음(하이닉스 비쌈)':a<=-E&&b<=-E?' · 둘 다 넘음(삼성 비쌈)'
+    :Math.abs(a)>=E&&Math.abs(b)>=E?' · 둘 다 넘었지만 방향이 달라요':Math.abs(a)>=E?' · 15분봉만 넘음':Math.abs(b)>=E?' · 1시간봉만 넘음':' · 둘 다 기준 안';
+  el.innerHTML=`지금 15분봉 <span class="num">${f(a)}</span> · 1시간봉 <span class="num">${f(b)}</span>${st}`;
+}
+async function loadSideZ(){
+  if(alarmMode!=='both'||document.visibilityState!=='visible')return;
+  const W=alarmCfg().W,end=Date.now();
+  await Promise.all(['15m','1h'].filter(v=>v!==iv).map(async v=>{
+    try{
+      const [a,b]=await Promise.all([coinS,coinH].map(c=>post({type:'candleSnapshot',req:{coin:c,interval:v,startTime:end-IV[v]*W-864e5,endTime:end}})));
+      const hc=new Map(b.map(k=>[k.t,+k.c])),lr=a.filter(k=>hc.has(k.t)).sort((x,y)=>x.t-y.t).slice(-W).map(k=>Math.log(hc.get(k.t)/+k.c));
+      let m=0,s=0;for(const x of lr)m+=x;m/=W;for(const x of lr)s+=(x-m)**2;s=Math.sqrt(s/(W-1));
+      sideZ[v]=lr.length<W?null:s>0?(lr[W-1]-m)/s:0;
+    }catch(e){}
+  }));
+  drawAlarmNow();
+}
+setInterval(loadSideZ,60000);document.addEventListener('visibilitychange',loadSideZ);
+function setMode(v){alarmMode=v;store.set('hlgap.amode',v);[...$('aMode').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===v))}
+$('aMode').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.mode===alarmMode)return;setMode(b.dataset.mode);drawAlarm();syncAlarm();loadSideZ()});
 function syncAlarm(){if(alarmSub)pushApi('sub',{sub:alarmSub.toJSON(),cfg:alarmCfg()}).catch(()=>{})}
 async function alarmOn(){
   // 아이폰은 누른 직후에 바로 권한을 물어야 해서 맨 먼저 부릅니다.
@@ -625,6 +660,7 @@ $('aTest').addEventListener('click',async()=>{
   catch(e){drawAlarm(e.message)}
   b.disabled=false;
 });
+setMode(alarmMode);loadSideZ();
 (async()=>{
   if(!pushOK){$('aToggle').disabled=true;
     return drawAlarm(isIOS&&!standalone?'아이폰은 사파리 공유 버튼 → ‘홈 화면에 추가’로 설치한 뒤, 홈 화면의 ‘갭 차트’ 앱에서 켤 수 있어요(iOS 16.4 이상).':'이 브라우저는 푸시 알림을 지원하지 않아요. 크롬이나 사파리에서 열어 주세요.')}

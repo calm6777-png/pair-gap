@@ -28,6 +28,16 @@ export function latestGapZ(sam: Bar[], hyn: Bar[], W: number): GapPoint | null {
   return { t: last.t, s: last.c, h: hc.get(last.t)!, z: sd > 0 ? (lr[W - 1] - m) / sd : 0 };
 }
 
+/**
+ * 두 간격(15분봉·1시간봉)이 같은 쪽으로 함께 벗어난 정도: 둘 중 덜 벗어난 값. 방향이 다르면 0.
+ * 이 값이 ±E를 넘는다는 것은 두 간격 모두 ±E를 넘었다는 뜻이라, nextAlert에 그대로 넣어 '동시' 알림을 판단합니다.
+ */
+export function bothZ(a: number, b: number): number {
+  if (a > 0 && b > 0) return Math.min(a, b);
+  if (a < 0 && b < 0) return Math.max(a, b);
+  return 0;
+}
+
 export type Side = "h" | "s" | null; // 마지막으로 알린 쪽: h = 하이닉스 비쌈, s = 삼성 비쌈
 
 /**
