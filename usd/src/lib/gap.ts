@@ -29,12 +29,12 @@ export function latestGapZ(sam: Bar[], hyn: Bar[], W: number): GapPoint | null {
 }
 
 /**
- * 두 간격(15분봉·1시간봉)이 같은 쪽으로 함께 벗어난 정도: 둘 중 덜 벗어난 값. 방향이 다르면 0.
- * 이 값이 ±E를 넘는다는 것은 두 간격 모두 ±E를 넘었다는 뜻이라, nextAlert에 그대로 넣어 '동시' 알림을 판단합니다.
+ * 여러 간격(예: 15분봉·1시간봉)이 같은 쪽으로 함께 벗어난 정도: 가장 덜 벗어난 값. 방향이 하나라도 다르면 0.
+ * 이 값이 ±E를 넘는다는 것은 모든 간격이 ±E를 넘었다는 뜻이라, nextAlert에 그대로 넣어 '동시' 알림을 판단합니다.
  */
-export function bothZ(a: number, b: number): number {
-  if (a > 0 && b > 0) return Math.min(a, b);
-  if (a < 0 && b < 0) return Math.max(a, b);
+export function agreeZ(zs: number[]): number {
+  if (zs.length && zs.every((z) => z > 0)) return Math.min(...zs);
+  if (zs.length && zs.every((z) => z < 0)) return Math.max(...zs);
   return 0;
 }
 

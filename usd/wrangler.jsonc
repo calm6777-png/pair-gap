@@ -10,6 +10,6 @@
   "assets": { "directory": ".." },
   // 갭 신호 알림: 구독 기기 목록(D1)과 5분마다 확인하는 타이머
   "d1_databases": [{ "binding": "DB", "database_name": "pair-gap-alerts", "database_id": "22027196-e4d3-4f1d-acd2-abbc18bf45fa" }],
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }

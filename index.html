@@ -80,6 +80,9 @@ h2{font-size:16px;font-weight:700;margin:0}
 .asub{font-size:13px;color:var(--fg2)}
 .arow .btn{flex:none}
 .alarm .seg{align-self:flex-start}
+.alarm .albl{font-size:13px;color:var(--fg2);margin-top:4px}
+.alarm .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#aIvs button+button{border-left:1px solid var(--line)}
 .alarm .num{color:var(--fg)}
 /* chart */
 .chead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
@@ -182,10 +185,16 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
       <div><div class="atitle">신호 알림</div><div class="asub" id="aState">확인 중…</div></div>
       <button type="button" class="btn primary" id="aToggle">알림 켜기</button>
     </div>
-    <div class="seg" role="group" aria-label="알림 조건" id="aMode">
-      <button type="button" data-mode="1h" aria-pressed="true">1시간봉</button><button type="button" data-mode="both">15분+1시간 동시</button>
+    <div class="albl">알릴 간격 · 여러 개 고르면 모두 같은 쪽으로 넘을 때만</div>
+    <div class="seg" role="group" aria-label="알릴 간격" id="aIvs">
+      <button type="button" data-iv="5m">5분</button><button type="button" data-iv="15m">15분</button><button type="button" data-iv="1h">1시간</button><button type="button" data-iv="4h">4시간</button><button type="button" data-iv="1d">일봉</button>
     </div>
-    <div class="asub" id="aNow" hidden></div>
+    <div class="grid2">
+      <label class="f">알림 기준: 갭 점수 ±<input type="number" id="aE" min="0.5" max="4" step="0.1" value="2"></label>
+      <label class="f">재알림 기준: 갭 점수 ±<input type="number" id="aX" min="0" max="3" step="0.1" value="0.5"></label>
+    </div>
+    <div class="albl" style="margin-top:0">한 번 알린 뒤에는 갭 점수가 재알림 기준 안으로 돌아와야 같은 쪽을 다시 알려요.</div>
+    <div class="asub" id="aNow"></div>
     <p class="hint" id="aHint" hidden></p>
     <button type="button" class="btn" id="aTest" style="align-self:flex-start" hidden>테스트 알림 보내기</button>
   </section>
@@ -194,7 +203,7 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
     <div class="chead">
       <h2>갭 흐름과 뉴스</h2>
       <div class="seg" role="group" aria-label="캔들 간격" id="ivSeg">
-        <button type="button" data-iv="1m">1분</button><button type="button" data-iv="5m">5분</button><button type="button" data-iv="15m" aria-pressed="true">15분</button><button type="button" data-iv="1h">1시간</button><button type="button" data-iv="4h">4시간</button>
+        <button type="button" data-iv="1m">1분</button><button type="button" data-iv="5m">5분</button><button type="button" data-iv="15m" aria-pressed="true">15분</button><button type="button" data-iv="1h">1시간</button><button type="button" data-iv="4h">4시간</button><button type="button" data-iv="1d">1일</button>
       </div>
     </div>
     <div class="readout" id="readout"></div>
@@ -265,11 +274,14 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
 <script>
 (function(){
 const API='https://api.hyperliquid.xyz/info', WSS='wss://api.hyperliquid.xyz/ws';
-const IV={ '1m':60e3,'5m':300e3,'15m':900e3,'1h':3600e3,'4h':14400e3 };
+const IV={ '1m':60e3,'5m':300e3,'15m':900e3,'1h':3600e3,'4h':14400e3,'1d':864e5 };
+const IV_NAME={'5m':'5분','15m':'15분','1h':'1시간','4h':'4시간','1d':'일'};
+// 기간 글자: 48시간 미만은 시간, 그 이상은 일
+const spanTxt=ms=>{const h=ms/3600e3;return h>=48?`${+(h/24).toFixed(1)}일`:`${+h.toFixed(1)}시간`};
 const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-// "10. 27. 21:15" → "10.27 21:15" (좁은 차트 축에 세 개가 들어가도록)
-const kst=(t,withDate=true)=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false,...(withDate?{month:'2-digit',day:'2-digit'}:{}),hour:'2-digit',minute:'2-digit'}).replace(/(\d+)\. (\d+)\. /,'$1.$2 ');
+// "10. 27. 21:15" → "10.27 21:15" (좁은 차트 축에 세 개가 들어가도록). 일봉은 "26.11.17"처럼 날짜만
+const kst=(t,withDate=true)=>iv==='1d'?new Date(t).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',year:'2-digit',month:'2-digit',day:'2-digit'}).replace(/\.$/,'').replace(/\. /g,'.'):new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false,...(withDate?{month:'2-digit',day:'2-digit'}:{}),hour:'2-digit',minute:'2-digit'}).replace(/(\d+)\. (\d+)\. /,'$1.$2 ');
 const pct=(v,d=1)=>(v>=0?'+':'')+(v*100).toFixed(d)+'%';
 const usd=v=>'$'+(v>=100?v.toFixed(2):v.toFixed(3));
 
@@ -278,12 +290,15 @@ const qIv=new URLSearchParams(location.search).get('iv');
 let iv=IV[qIv]?qIv:store.get('hlgap.iv')||'15m';
 let coinS=store.get('hlgap.cS')||'xyz:SMSN', coinH=store.get('hlgap.cH')||'xyz:SKHX';
 $('cS').value=coinS;$('cH').value=coinH;
+['win','entry','exit','stop','fee','aE','aX'].forEach(id=>{const v=store.get('hlgap.f.'+id);if(v!=null&&v!=='')$(id).value=v;$(id).addEventListener('change',()=>store.set('hlgap.f.'+id,$(id).value))});
 let cS=new Map(), cH=new Map();   // t -> {t,T,o,h,l,c}
 let rows=[];                      // merged {t,T,s,h,S,H}: s·h는 종가, S·H는 각 종목 캔들
 let news=[];try{news=JSON.parse(store.get('hlgap.news')||'[]')}catch(e){}
 let sel=null,hoverI=null,ws=null,lastMsg=0,ctx={};
-// 알림 조건: '1h' = 1시간봉만, 'both' = 15분봉과 1시간봉이 함께 넘을 때. liveZ는 차트가 보고 있는 간격의 지금 갭 점수, sideZ는 다른 간격의 값입니다.
-let alarmMode=store.get('hlgap.amode')==='both'?'both':'1h',liveZ=null,sideZ={};
+// 알릴 간격(짧은 것부터). 예전에 고른 방식('1h'|'both')이 있으면 이어받습니다.
+// liveZ는 차트가 보고 있는 간격의 지금 갭 점수, sideZ는 다른 간격의 값입니다.
+let alarmIvs=(()=>{try{const a=JSON.parse(store.get('hlgap.aivs')||'null');if(Array.isArray(a)&&a.length&&a.every(v=>IV_NAME[v]))return a}catch(e){}
+  const m=store.get('hlgap.amode');return m==='both'?['15m','1h']:m==='1h'?['1h']:['15m']})(),liveZ=null,sideZ={};
 
 /* ---------- data ---------- */
 async function post(body){
@@ -554,9 +569,9 @@ function render(){
   if(rows.length<30){main=null;lastDraw=null;liveZ=null;drawAlarmNow();$('chart').innerHTML='<p class="empty">캔들을 기다리는 중입니다.</p>';$('vinfo').textContent='';return}
   const st=compute(),n=rows.length,E=+$('entry').value||2,X=+$('exit').value,S=+$('stop').value||99;
   const from=Math.min(n-10,st.W-1);
-  const ivMin=IV[iv]/60e3;$('winHint').textContent=`지금 설정은 최근 ${st.W}개 캔들 ≈ ${(st.W*ivMin/60).toFixed(1)}시간을 ‘평소’로 봅니다.`;
+  $('winHint').textContent=`지금 설정은 최근 ${st.W}개 캔들 ≈ ${spanTxt(st.W*IV[iv])}을 ‘평소’로 봅니다(${iv} 기준). 알림도 같은 캔들 수로 간격마다 계산합니다.`;
   const zl=st.z[n-1],ratio=rows[n-1].h/rows[n-1].s,dev=ratio/Math.exp(st.mu[n-1])-1;
-  $('hDate').textContent=`${kst(rows[n-1].t)} · ${iv} 캔들 · 최근 ${(st.W*ivMin/60).toFixed(0)}시간 평소와 비교`;
+  $('hDate').textContent=`${kst(rows[n-1].t)} · ${iv} 캔들 · 최근 ${spanTxt(st.W*IV[iv])} 평소와 비교`;
   let v,line;
   if(Math.abs(zl)>=S){v=`<span class="${zl>0?'h':'s'}">${zl>0?'하이닉스':'삼성'}</span>가 비정상적으로 비쌈`;line=`손절 기준(±${S})을 넘었습니다. 관계가 바뀌었을 수 있어 새로 들어가기보다 정리를 검토할 구간입니다.`}
   else if(zl>=E){v=`<span class="h">하이닉스</span>가 평소보다 비쌈`;line='진입 신호: SKHX 숏 · SMSN 롱 (같은 금액).'}
@@ -582,15 +597,15 @@ function render(){
 function setIv(v){iv=v;store.set('hlgap.iv',v);loadSpan();[...$('ivSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.iv===v))}
 $('ivSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.iv===iv)return;sideZ[iv]=liveZ;setIv(b.dataset.iv);hoverI=null;rows=[];render();loadHistory();loadSideZ()});
 ['win','entry','exit','stop','fee'].forEach(id=>$(id).addEventListener('change',render));
-['win','entry','exit','stop'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='win'){sideZ={};loadSideZ()}drawAlarm();syncAlarm()}));
+['win','stop','aE','aX'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='win'){sideZ={};loadSideZ()}drawAlarm();syncAlarm()}));
 $('bReload').addEventListener('click',()=>{coinS=$('cS').value.trim();coinH=$('cH').value.trim();store.set('hlgap.cS',coinS);store.set('hlgap.cH',coinH);rows=[];view.end=0;view.rightT=null;loadHistory();syncAlarm();sideZ={};loadSideZ()});
 
 /* ---------- 신호 알림 (휴대폰 푸시) ---------- */
-// Cloudflare Worker가 5분마다 갭 점수를 계산해, 이 기기의 진입 기준을 넘으면 푸시를 보냅니다.
-// 조건은 1시간봉만 보거나, 15분봉과 1시간봉이 같은 쪽으로 함께 넘을 때만 알리거나 둘 중 하나입니다.
-// 화면을 닫아 둬도 옵니다. 조건과 기준(평소 길이·진입·청산·손절·종목)은 켤 때와 바꿀 때마다 서버에 함께 보냅니다.
+// Cloudflare Worker가 1분마다 갭 점수를 계산해, 이 기기에서 정한 조건을 만족하면 푸시를 보냅니다.
+// 조건: 고른 간격(하나 이상)의 갭 점수가 모두 같은 쪽으로 알림 기준을 넘을 때. 다시 알림 기준 안으로 돌아와야 같은 쪽을 또 알립니다.
+// 화면을 닫아 둬도 옵니다. 조건과 평소 길이·손절·종목은 켤 때와 바꿀 때마다 서버에 함께 보냅니다.
 const PUSH_API=location.hostname.endsWith('github.io')?'https://dollar.calm6777.workers.dev':'';
-const alarmCfg=()=>({W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:+$('entry').value||2,X:+$('exit').value||0,S:+$('stop').value||99,coinS,coinH,mode:alarmMode});
+const alarmCfg=()=>({W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:Math.max(.5,Math.min(4,+$('aE').value||2)),X:Math.max(0,Math.min(3,+$('aX').value||0)),S:Math.max(1,Math.min(99,+$('stop').value||99)),coinS,coinH,ivs:alarmIvs});
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const pushOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
@@ -602,26 +617,27 @@ async function pushApi(path,body){
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'HTTP '+r.status);return j;
 }
 function drawAlarm(msg){
-  const on=!!alarmSub,E=alarmCfg().E,what=alarmMode==='both'?`15분봉과 1시간봉 갭 점수가 같은 쪽으로 함께 ±${E}를`:`1시간봉 갭 점수가 ±${E}를`;
-  $('aState').textContent=on?`켜짐 · ${what} 넘으면 이 기기로 알려 드려요(5분마다 확인).`:`꺼짐 · 켜면 ${what} 넘을 때 화면을 닫아 둬도 알려 드려요.`;
+  const on=!!alarmSub,E=alarmCfg().E,nm=alarmIvs.map(v=>IV_NAME[v]),what=alarmIvs.length===1?`${nm[0]}봉 갭 점수가 ±${E}를`:`${nm.join('·')}봉 갭 점수가 모두 같은 쪽으로 ±${E}를`;
+  $('aState').textContent=on?`켜짐 · ${what} 넘으면 이 기기로 알려 드려요(1분마다 확인).`:`꺼짐 · 켜면 ${what} 넘을 때 화면을 닫아 둬도 알려 드려요.`;
   $('aToggle').textContent=on?'끄기':'알림 켜기';$('aToggle').classList.toggle('primary',!on);$('aTest').hidden=!on;
   $('aHint').textContent=msg||'';$('aHint').hidden=!msg;
   drawAlarmNow();
 }
-// 동시 알림일 때 15분봉·1시간봉 갭 점수를 나란히 보여 줍니다. 차트가 보고 있는 간격은 실시간 값, 다른 간격은 1분마다 받아 온 값입니다.
+// 고른 간격의 지금 갭 점수를 나란히 보여 줍니다. 차트가 보고 있는 간격은 실시간 값, 다른 간격은 1분마다 받아 온 값입니다.
 function drawAlarmNow(){
-  const el=$('aNow');el.hidden=alarmMode!=='both';if(el.hidden)return;
-  const E=alarmCfg().E,pick=v=>iv===v&&liveZ!=null?liveZ:sideZ[v],a=pick('15m'),b=pick('1h'),f=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2);
-  const st=a==null||b==null?'':a>=E&&b>=E?' · 둘 다 넘음(하이닉스 비쌈)':a<=-E&&b<=-E?' · 둘 다 넘음(삼성 비쌈)'
-    :Math.abs(a)>=E&&Math.abs(b)>=E?' · 둘 다 넘었지만 방향이 달라요':Math.abs(a)>=E?' · 15분봉만 넘음':Math.abs(b)>=E?' · 1시간봉만 넘음':' · 둘 다 기준 안';
-  el.innerHTML=`지금 15분봉 <span class="num">${f(a)}</span> · 1시간봉 <span class="num">${f(b)}</span>${st}`;
+  const E=alarmCfg().E,f=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2);
+  const zs=alarmIvs.map(v=>iv===v&&liveZ!=null?liveZ:sideZ[v]),one=alarmIvs.length===1;
+  const over=alarmIvs.filter((v,i)=>zs[i]!=null&&Math.abs(zs[i])>=E).map(v=>IV_NAME[v]);
+  const st=zs.some(z=>z==null)?'':zs.every(z=>z>=E)?(one?' · 넘음(하이닉스 비쌈)':' · 모두 넘음(하이닉스 비쌈)'):zs.every(z=>z<=-E)?(one?' · 넘음(삼성 비쌈)':' · 모두 넘음(삼성 비쌈)')
+    :over.length===zs.length?' · 모두 넘었지만 방향이 달라요':over.length?` · ${over.join('·')}봉만 넘음`:' · 기준 안';
+  $('aNow').innerHTML='지금 '+alarmIvs.map((v,i)=>`${IV_NAME[v]}봉 <span class="num">${f(zs[i])}</span>`).join(' · ')+st;
 }
 async function loadSideZ(){
-  if(alarmMode!=='both'||document.visibilityState!=='visible')return;
+  if(document.visibilityState!=='visible')return;
   const W=alarmCfg().W,end=Date.now();
-  await Promise.all(['15m','1h'].filter(v=>v!==iv).map(async v=>{
+  await Promise.all(alarmIvs.filter(v=>v!==iv).map(async v=>{
     try{
-      const [a,b]=await Promise.all([coinS,coinH].map(c=>post({type:'candleSnapshot',req:{coin:c,interval:v,startTime:end-IV[v]*W-864e5,endTime:end}})));
+      const [a,b]=await Promise.all([coinS,coinH].map(c=>post({type:'candleSnapshot',req:{coin:c,interval:v,startTime:end-IV[v]*(W+Math.max(10,864e5/IV[v])),endTime:end}})));
       const hc=new Map(b.map(k=>[k.t,+k.c])),lr=a.filter(k=>hc.has(k.t)).sort((x,y)=>x.t-y.t).slice(-W).map(k=>Math.log(hc.get(k.t)/+k.c));
       let m=0,s=0;for(const x of lr)m+=x;m/=W;for(const x of lr)s+=(x-m)**2;s=Math.sqrt(s/(W-1));
       sideZ[v]=lr.length<W?null:s>0?(lr[W-1]-m)/s:0;
@@ -630,8 +646,11 @@ async function loadSideZ(){
   drawAlarmNow();
 }
 setInterval(loadSideZ,60000);document.addEventListener('visibilitychange',loadSideZ);
-function setMode(v){alarmMode=v;store.set('hlgap.amode',v);[...$('aMode').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===v))}
-$('aMode').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.mode===alarmMode)return;setMode(b.dataset.mode);drawAlarm();syncAlarm();loadSideZ()});
+function setIvs(a){alarmIvs=Object.keys(IV_NAME).filter(v=>a.includes(v));store.set('hlgap.aivs',JSON.stringify(alarmIvs));[...$('aIvs').children].forEach(b=>b.setAttribute('aria-pressed',alarmIvs.includes(b.dataset.iv)))}
+// 간격 버튼은 켜고 끄는 방식입니다. 마지막 하나는 끌 수 없습니다.
+$('aIvs').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const v=b.dataset.iv,on=alarmIvs.includes(v);
+  if(on&&alarmIvs.length===1)return drawAlarm('알릴 간격은 하나 이상 골라야 해요.');
+  setIvs(on?alarmIvs.filter(x=>x!==v):[...alarmIvs,v]);drawAlarm();syncAlarm();loadSideZ()});
 function syncAlarm(){if(alarmSub)pushApi('sub',{sub:alarmSub.toJSON(),cfg:alarmCfg()}).catch(()=>{})}
 async function alarmOn(){
   // 아이폰은 누른 직후에 바로 권한을 물어야 해서 맨 먼저 부릅니다.
@@ -660,7 +679,7 @@ $('aTest').addEventListener('click',async()=>{
   catch(e){drawAlarm(e.message)}
   b.disabled=false;
 });
-setMode(alarmMode);loadSideZ();
+setIvs(alarmIvs);loadSideZ();
 (async()=>{
   if(!pushOK){$('aToggle').disabled=true;
     return drawAlarm(isIOS&&!standalone?'아이폰은 사파리 공유 버튼 → ‘홈 화면에 추가’로 설치한 뒤, 홈 화면의 ‘갭 차트’ 앱에서 켤 수 있어요(iOS 16.4 이상).':'이 브라우저는 푸시 알림을 지원하지 않아요. 크롬이나 사파리에서 열어 주세요.')}
