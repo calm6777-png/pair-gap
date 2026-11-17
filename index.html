@@ -73,6 +73,14 @@ h2{font-size:16px;font-weight:700;margin:0}
 .tick .px{font-family:var(--mono);font-size:18px}
 .tick .sm{font-size:12px;color:var(--muted)}
 .sw{width:12px;height:3px;border-radius:2px;display:inline-block}
+/* 누가 튀었나 */
+.who{display:flex;flex-direction:column;gap:10px}
+.who .whead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.who .wiv{font-size:12px;color:var(--muted)}
+.who .wv{font-family:var(--mono);font-size:19px}
+.who .wv.on{font-weight:700}
+.who .wsay{font-size:15px;font-weight:600;margin:0}
+.who .h{color:var(--hyn)} .who .s{color:var(--sam)} .who .m{color:var(--fg)}
 /* 신호 알림 */
 .alarm{display:flex;flex-direction:column;gap:8px;padding:12px 16px}
 .arow{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -180,6 +188,17 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
     </div>
   </section>
 
+  <section class="panel who" aria-label="누가 튀었나">
+    <div class="whead"><div class="atitle">누가 튀었나 · 마이크론 기준</div><div class="wiv" id="wIv"></div></div>
+    <div class="stats">
+      <div><div class="lbl">하닉 / 삼성</div><div class="wv" id="wHS">–</div></div>
+      <div><div class="lbl">하닉 / 마이크론</div><div class="wv" id="wHM">–</div></div>
+      <div><div class="lbl">삼성 / 마이크론</div><div class="wv" id="wSM">–</div></div>
+    </div>
+    <p class="wsay" id="wSay">마이크론 시세를 불러오는 중…</p>
+    <p class="hint">숫자는 앞 종목이 뒤 종목보다 평소에 비해 얼마나 비싼지(갭 점수)입니다. 한 종목이 나머지 둘과 모두 ±1 넘게 같은 쪽으로 벌어졌으면 그 종목이 튄 것으로 봅니다. 마이크론은 주로 미국장(23:30~06:00)에 움직여서, 한국장 시간에 벌어진 차이는 미국장이 열리면 바뀔 수 있어요.</p>
+  </section>
+
   <section class="panel alarm" aria-label="신호 알림">
     <div class="arow">
       <div><div class="atitle">신호 알림</div><div class="asub" id="aState">확인 중…</div></div>
@@ -249,6 +268,7 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
       <div class="grid2">
         <label class="f">삼성 종목 이름<input type="text" id="cS" value="xyz:SMSN"></label>
         <label class="f">하이닉스 종목 이름<input type="text" id="cH" value="xyz:SKHX"></label>
+        <label class="f">비교 종목 이름 (마이크론)<input type="text" id="cM" value="xyz:MU"></label>
       </div>
       <button type="button" class="btn" id="bReload" style="align-self:flex-start">종목 다시 불러오기</button>
     </div>
@@ -288,10 +308,11 @@ const usd=v=>'$'+(v>=100?v.toFixed(2):v.toFixed(3));
 // 신호 알림을 눌러 열면 ?iv=1h(동시 알림은 ?iv=15m)로 그 간격을 보여 줍니다.
 const qIv=new URLSearchParams(location.search).get('iv');
 let iv=IV[qIv]?qIv:store.get('hlgap.iv')||'15m';
-let coinS=store.get('hlgap.cS')||'xyz:SMSN', coinH=store.get('hlgap.cH')||'xyz:SKHX';
-$('cS').value=coinS;$('cH').value=coinH;
+let coinS=store.get('hlgap.cS')||'xyz:SMSN', coinH=store.get('hlgap.cH')||'xyz:SKHX', coinM=store.get('hlgap.cM')||'xyz:MU';
+$('cS').value=coinS;$('cH').value=coinH;$('cM').value=coinM;
 ['win','entry','exit','stop','fee','aE','aX'].forEach(id=>{const v=store.get('hlgap.f.'+id);if(v!=null&&v!=='')$(id).value=v;$(id).addEventListener('change',()=>store.set('hlgap.f.'+id,$(id).value))});
 let cS=new Map(), cH=new Map();   // t -> {t,T,o,h,l,c}
+let cMu=new Map();                // 비교 종목(마이크론) t -> 종가
 let rows=[];                      // merged {t,T,s,h,S,H}: s·h는 종가, S·H는 각 종목 캔들
 let news=[];try{news=JSON.parse(store.get('hlgap.news')||'[]')}catch(e){}
 let sel=null,hoverI=null,ws=null,lastMsg=0,ctx={};
@@ -308,6 +329,7 @@ async function post(body){
 async function loadHistory(){
   setConn('wait','불러오는 중');showAlert('');
   const end=Date.now(),start=end-IV[iv]*1200;
+  loadMu(start,end);
   try{
     const [a,b]=await Promise.all([coinS,coinH].map(c=>post({type:'candleSnapshot',req:{coin:c,interval:iv,startTime:start,endTime:end}})));
     if(!Array.isArray(a)||!a.length||!Array.isArray(b)||!b.length)throw new Error('empty');
@@ -319,6 +341,11 @@ async function loadHistory(){
       ?`‘${coinS}’ 또는 ‘${coinH}’ 캔들이 비어 있습니다. ‘신호 기준 바꾸기’에서 종목 이름을 하이퍼리퀴드 표기와 같게 고쳐 주세요.`
       :`하이퍼리퀴드 서버에 접속하지 못했습니다 (${e.message}). 이 파일을 claude.ai 앱 안에서 열었다면 외부 접속이 막혀 있으니, 크롬·사파리 같은 일반 브라우저에서 열어 주세요.`);
   }
+}
+async function loadMu(start,end){
+  const at=iv,coin=coinM;cMu=new Map();drawWho();
+  try{const a=await post({type:'candleSnapshot',req:{coin,interval:at,startTime:start,endTime:end}});if(at===iv&&coin===coinM&&Array.isArray(a))cMu=new Map(a.map(k=>[k.t,+k.c]))}catch(e){}
+  if(at===iv&&coin===coinM)drawWho();
 }
 function ohlc(k){return {t:k.t,T:k.T,o:+k.o,h:+k.h,l:+k.l,c:+k.c}}
 function remerge(){
@@ -344,11 +371,12 @@ let renderQ=false;
 function openWS(){
   try{ws&&ws.close()}catch(e){}
   const sock=new WebSocket(WSS);ws=sock;
-  sock.onopen=()=>{[coinS,coinH].forEach(c=>sock.send(JSON.stringify({method:'subscribe',subscription:{type:'candle',coin:c,interval:iv}})));setConn('live','실시간')};
+  sock.onopen=()=>{[coinS,coinH,coinM].forEach(c=>sock.send(JSON.stringify({method:'subscribe',subscription:{type:'candle',coin:c,interval:iv}})));setConn('live','실시간')};
   sock.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
     if(m.channel!=='candle'||!m.data)return;const k=m.data;lastMsg=Date.now();
-    const same=c=>k.s===c||String(k.s).toLowerCase()===c.toLowerCase()||c.endsWith(':'+k.s);const map=same(coinS)?cS:same(coinH)?cH:null;if(!map||k.i!==iv)return;
-    map.set(k.t,ohlc(k));
+    const same=c=>k.s===c||String(k.s).toLowerCase()===c.toLowerCase()||c.endsWith(':'+k.s);if(k.i!==iv)return;
+    if(same(coinM)&&!same(coinS)&&!same(coinH))cMu.set(k.t,+k.c);
+    else{const map=same(coinS)?cS:same(coinH)?cH:null;if(!map)return;map.set(k.t,ohlc(k))}
     if(!renderQ){renderQ=true;setTimeout(()=>{renderQ=false;remerge();render()},800)}};
   sock.onclose=()=>{if(ws!==sock)return;setConn('wait','재연결 중');setTimeout(()=>{if(ws===sock)openWS()},3000)};
   sock.onerror=()=>{};
@@ -566,7 +594,7 @@ $('newsForm').addEventListener('submit',ev=>{ev.preventDefault();const ti=$('nTi
 
 /* ---------- render ---------- */
 function render(){
-  if(rows.length<30){main=null;lastDraw=null;liveZ=null;drawAlarmNow();$('chart').innerHTML='<p class="empty">캔들을 기다리는 중입니다.</p>';$('vinfo').textContent='';return}
+  if(rows.length<30){main=null;lastDraw=null;liveZ=null;drawAlarmNow();drawWho();$('chart').innerHTML='<p class="empty">캔들을 기다리는 중입니다.</p>';$('vinfo').textContent='';return}
   const st=compute(),n=rows.length,E=+$('entry').value||2,X=+$('exit').value,S=+$('stop').value||99;
   const from=Math.min(n-10,st.W-1);
   $('winHint').textContent=`지금 설정은 최근 ${st.W}개 캔들 ≈ ${spanTxt(st.W*IV[iv])}을 ‘평소’로 봅니다(${iv} 기준). 알림도 같은 캔들 수로 간격마다 계산합니다.`;
@@ -581,7 +609,7 @@ function render(){
   $('hVerdict').innerHTML=v;$('hLine').textContent=line;
   $('hZ').textContent=(zl>0?'+':'')+zl.toFixed(2);$('hDev').textContent=pct(dev,2);$('hRatio').textContent=ratio.toFixed(4);
   $('pS').textContent=usd(rows[n-1].s);$('pH').textContent=usd(rows[n-1].h);
-  liveZ=zl;drawAlarmNow();
+  liveZ=zl;drawAlarmNow();drawWho();
   const G=Math.max(3,E+1),seg=w=>`${w/(2*G)*100}%`;
   $('gBar').innerHTML=`<span style="width:${seg(G-E)};background:var(--sam);opacity:.55"></span><span style="width:${seg(2*E)};background:var(--grid)"></span><span style="width:${seg(G-E)};background:var(--hyn);opacity:.55"></span>`;
   $('gMk').style.left=`${(Math.max(-G,Math.min(G,zl))+G)/(2*G)*100}%`;
@@ -594,11 +622,32 @@ function render(){
   $('bN').textContent=`${closed.length} / ${closed.length?Math.round(closed.filter(t=>t.ret>0).length/closed.length*100)+'%':'–'}`;
   $('trades').innerHTML=bt.trades.length?`<table><thead><tr><th>진입</th><th>청산</th><th>포지션</th><th>수익</th></tr></thead><tbody>${bt.trades.slice().reverse().map(t=>`<tr><td>${kst(t.in)}</td><td>${t.out?kst(t.out):'보유 중'}${t.stop?' (손절)':''}</td><td>${t.dir<0?'SKHX숏 SMSN롱':'SMSN숏 SKHX롱'}</td><td class="${t.ret>=0?'pos':'neg'}">${pct(t.ret,2)}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">이 범위에서는 신호가 없었습니다.</p>';
 }
+// 누가 튀었나: 하닉/삼성(위 갭 점수와 같은 값), 하닉/마이크론, 삼성/마이크론 갭 점수를 나란히 보고,
+// 한 종목이 나머지 둘과 모두 같은 쪽으로 ±1 넘게 벌어졌으면 그 종목이 튄 것으로 봅니다.
+function drawWho(){
+  const sg=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2),K=1;
+  $('wIv').textContent=`${iv} 캔들 · 최근 ${parseInt($('win').value)||96}개와 비교`;
+  const W=Math.max(20,Math.min(1000,parseInt($('win').value)||96)),pts=rows.filter(r=>cMu.has(r.t)).slice(-W);
+  const zOf=f=>{const lr=pts.map(f);let m=0,v=0;for(const x of lr)m+=x;m/=W;for(const x of lr)v+=(x-m)**2;v=Math.sqrt(v/(W-1));return v>0?(lr[W-1]-m)/v:0};
+  const ok=pts.length===W&&liveZ!=null,hs=liveZ,hm=ok?zOf(r=>Math.log(r.h/cMu.get(r.t))):null,sm=ok?zOf(r=>Math.log(r.s/cMu.get(r.t))):null;
+  [['wHS',hs],['wHM',hm],['wSM',sm]].forEach(([id,v])=>{$(id).textContent=sg(v);$(id).classList.toggle('on',v!=null&&Math.abs(v)>=K)});
+  if(!ok){$('wSay').textContent=!rows.length||!cMu.size?'마이크론 시세를 불러오는 중…':`마이크론과 시각이 겹치는 캔들이 ${W}개보다 적어요.`;return}
+  const H='<span class="h">하이닉스</span>',S='<span class="s">삼성</span>',M='<span class="m">마이크론</span>',out=[];
+  if(hs>=K&&hm>=K)out.push(`${H}가 혼자 비쌈`);
+  if(hs<=-K&&hm<=-K)out.push(`${H}가 혼자 쌈`);
+  if(hs<=-K&&sm>=K)out.push(`${S}이 혼자 비쌈`);
+  if(hs>=K&&sm<=-K)out.push(`${S}이 혼자 쌈`);
+  if(hm<=-K&&sm<=-K)out.push(`${M}이 혼자 비쌈`);
+  if(hm>=K&&sm>=K)out.push(`${M}이 혼자 쌈`);
+  $('wSay').innerHTML=out.length?out.join(' · ')
+    :Math.abs(hs)<K?'세 종목 모두 평소 관계 근처예요.'
+    :`${hs>0?H:S} 쪽으로 기울었지만, 어느 한 종목만 튄 건 아니에요.`;
+}
 function setIv(v){iv=v;store.set('hlgap.iv',v);loadSpan();[...$('ivSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.iv===v))}
 $('ivSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.iv===iv)return;sideZ[iv]=liveZ;setIv(b.dataset.iv);hoverI=null;rows=[];render();loadHistory();loadSideZ()});
 ['win','entry','exit','stop','fee'].forEach(id=>$(id).addEventListener('change',render));
 ['win','stop','aE','aX'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='win'){sideZ={};loadSideZ()}drawAlarm();syncAlarm()}));
-$('bReload').addEventListener('click',()=>{coinS=$('cS').value.trim();coinH=$('cH').value.trim();store.set('hlgap.cS',coinS);store.set('hlgap.cH',coinH);rows=[];view.end=0;view.rightT=null;loadHistory();syncAlarm();sideZ={};loadSideZ()});
+$('bReload').addEventListener('click',()=>{coinS=$('cS').value.trim();coinH=$('cH').value.trim();coinM=$('cM').value.trim()||'xyz:MU';store.set('hlgap.cS',coinS);store.set('hlgap.cH',coinH);store.set('hlgap.cM',coinM);rows=[];view.end=0;view.rightT=null;loadHistory();syncAlarm();sideZ={};loadSideZ()});
 
 /* ---------- 신호 알림 (휴대폰 푸시) ---------- */
 // Cloudflare Worker가 1분마다 갭 점수를 계산해, 이 기기에서 정한 조건을 만족하면 푸시를 보냅니다.
