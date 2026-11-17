@@ -16,8 +16,8 @@
 :root{
   --bg:#f5f6f8; --panel:#ffffff; --line:#e2e5ea; --grid:#edf0f3;
   --fg:#101317; --fg2:#4a525d; --muted:#7a838f;
-  --sam:#2a78d6; --hyn:#eb6834;
-  --samzone:rgba(42,120,214,.11); --hynzone:rgba(235,104,52,.12);
+  --cS:#2a78d6; --cH:#eb6834; --cM:#0b8a7e;
+  --zS:rgba(42,120,214,.11); --zH:rgba(235,104,52,.12); --zM:rgba(11,138,126,.12);
   --pin:#6250d6; --pinzone:rgba(98,80,214,.10);
   --good:#0d8a4f; --crit:#c8372d; --warn:#b77600;
   --sans:"IBM Plex Sans KR",-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
@@ -27,18 +27,22 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#111316; --panel:#1a1d21; --line:#2c3138; --grid:#23272d;
   --fg:#eff1f4; --fg2:#b9c0c9; --muted:#8a929d;
-  --sam:#3987e5; --hyn:#d95926;
-  --samzone:rgba(57,135,229,.16); --hynzone:rgba(217,89,38,.17);
+  --cS:#3987e5; --cH:#d95926; --cM:#2bb5a5;
+  --zS:rgba(57,135,229,.16); --zH:rgba(217,89,38,.17); --zM:rgba(43,181,165,.16);
   --pin:#9085e9; --pinzone:rgba(144,133,233,.14);
   --good:#3fbf7f; --crit:#ec6a60; --warn:#e0a63a; color-scheme:dark}}
 /* 탭의 ◐ 버튼으로 고른 어두운 화면 */
 :root[data-theme="dark"]{
   --bg:#111316; --panel:#1a1d21; --line:#2c3138; --grid:#23272d;
   --fg:#eff1f4; --fg2:#b9c0c9; --muted:#8a929d;
-  --sam:#3987e5; --hyn:#d95926;
-  --samzone:rgba(57,135,229,.16); --hynzone:rgba(217,89,38,.17);
+  --cS:#3987e5; --cH:#d95926; --cM:#2bb5a5;
+  --zS:rgba(57,135,229,.16); --zH:rgba(217,89,38,.17); --zM:rgba(43,181,165,.16);
   --pin:#9085e9; --pinzone:rgba(144,133,233,.14);
   --good:#3fbf7f; --crit:#ec6a60; --warn:#e0a63a; color-scheme:dark}
+/* 고른 종목 쌍: 낮은 쪽(◀, 파랑 자리 --sam)과 높은 쪽(▶, 주황 자리 --hyn)에 그 종목 색을 넣습니다 */
+:root{--sam:var(--cS);--hyn:var(--cH);--samzone:var(--zS);--hynzone:var(--zH)}
+:root[data-pair="hm"]{--sam:var(--cM);--samzone:var(--zM)}
+:root[data-pair="sm"]{--sam:var(--cM);--hyn:var(--cS);--samzone:var(--zM);--hynzone:var(--zS)}
 *{box-sizing:border-box}
 /* 위쪽 노치 여백은 맨 위 탭이 맡습니다 */
 html{padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -80,7 +84,10 @@ h2{font-size:16px;font-weight:700;margin:0}
 .who .wv{font-family:var(--mono);font-size:19px}
 .who .wv.on{font-weight:700}
 .who .wsay{font-size:15px;font-weight:600;margin:0}
-.who .h{color:var(--hyn)} .who .s{color:var(--sam)} .who .m{color:var(--fg)}
+.who .kS{color:var(--cS)} .who .kH{color:var(--cH)} .who .kM{color:var(--cM)}
+.who .cell{display:block;background:none;border:1px solid transparent;border-radius:8px;padding:4px 6px;margin:-5px -7px;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.who .cell .lbl{display:block}
+.who .cell[aria-pressed=true]{border-color:var(--line);background:var(--bg)}
 /* 신호 알림 */
 .alarm{display:flex;flex-direction:column;gap:8px;padding:12px 16px}
 .arow{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -92,6 +99,13 @@ h2{font-size:16px;font-weight:700;margin:0}
 .alarm .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
 #aIvs button+button{border-left:1px solid var(--line)}
 .alarm .num{color:var(--fg)}
+/* 접고 펴는 부가 정보 */
+details.more>summary{cursor:pointer;list-style:none;font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;padding:2px 0}
+details.more>summary::-webkit-details-marker{display:none}
+details.more>summary::before{content:"▸";font-size:11px;transition:transform .15s}
+details.more[open]>summary::before{transform:rotate(90deg)}
+details.more>.in{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+#pairSeg button{padding:7px 11px}
 /* chart */
 .chead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -164,58 +178,71 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
 </nav>
 <div class="wrap">
   <div class="top">
-    <h1 class="sr-only">삼성 · 하이닉스 실시간 갭</h1>
+    <h1 class="sr-only">반도체 종목 쌍 실시간 갭</h1>
+    <div class="seg" role="group" aria-label="종목 쌍" id="pairSeg"><button type="button" data-pair="sh">삼성·하닉</button><button type="button" data-pair="hm">하닉·MU</button><button type="button" data-pair="sm">삼성·MU</button></div>
     <span class="conn wait" id="conn"><span class="dot"></span><span id="connTxt">연결 중</span></span>
   </div>
   <div class="alert" id="alert" hidden></div>
 
   <section class="panel hero" aria-label="지금의 갭">
-    <div class="lbl" id="hDate">하이퍼리퀴드 xyz:SMSN · xyz:SKHX 시세를 불러오는 중…</div>
+    <div class="lbl" id="hDate">하이퍼리퀴드 시세를 불러오는 중…</div>
     <div class="verdict" id="hVerdict">–</div>
     <div class="gauge" aria-hidden="true">
       <div class="bar" id="gBar"></div><div class="mk" id="gMk"></div>
-      <div class="ends"><span>◀ 삼성 비쌈</span><span>평소</span><span>하이닉스 비쌈 ▶</span></div>
+      <div class="ends"><span>◀ <span class="nmS">삼성</span> 비쌈</span><span>평소</span><span><span class="nmH">하이닉스</span> 비쌈 ▶</span></div>
     </div>
     <p class="line2" id="hLine"></p>
     <div class="meta">
       <span>갭 점수 <span class="num" id="hZ">–</span></span>
-      <span>평소 대비 <span class="num" id="hDev">–</span></span>
-      <span>비율 <span class="num" id="hRatio">–</span></span>
+      <span><span class="sw" style="background:var(--sam)"></span> <span class="nmS">삼성</span> <span class="num" id="pS">–</span></span>
+      <span><span class="sw" style="background:var(--hyn)"></span> <span class="nmH">하이닉스</span> <span class="num" id="pH">–</span></span>
     </div>
-    <div class="tick">
-      <div><div class="nm"><span class="sw" style="background:var(--sam)"></span>삼성 SMSN</div><div class="px" id="pS">–</div><div class="sm" id="iS"></div></div>
-      <div><div class="nm"><span class="sw" style="background:var(--hyn)"></span>하이닉스 SKHX</div><div class="px" id="pH">–</div><div class="sm" id="iH"></div></div>
-    </div>
+    <details class="more" data-k="hero"><summary>자세히</summary><div class="in">
+      <div class="meta">
+        <span>평소 대비 <span class="num" id="hDev">–</span></span>
+        <span>비율 <span class="num" id="hRatio">–</span></span>
+      </div>
+      <p class="hint" id="hSess"></p>
+      <div class="tick">
+        <div><div class="nm"><span class="sw" style="background:var(--sam)"></span><span id="tS">삼성 SMSN</span></div><div class="sm" id="iS"></div></div>
+        <div><div class="nm"><span class="sw" style="background:var(--hyn)"></span><span id="tH">하이닉스 SKHX</span></div><div class="sm" id="iH"></div></div>
+      </div>
+    </div></details>
   </section>
 
   <section class="panel who" aria-label="누가 튀었나">
-    <div class="whead"><div class="atitle">누가 튀었나 · 마이크론 기준</div><div class="wiv" id="wIv"></div></div>
+    <div class="whead"><div class="atitle">누가 튀었나</div><div class="wiv" id="wIv"></div></div>
     <div class="stats">
-      <div><div class="lbl">하닉 / 삼성</div><div class="wv" id="wHS">–</div></div>
-      <div><div class="lbl">하닉 / 마이크론</div><div class="wv" id="wHM">–</div></div>
-      <div><div class="lbl">삼성 / 마이크론</div><div class="wv" id="wSM">–</div></div>
+      <button type="button" class="cell" data-pair="sh"><span class="lbl">하닉 / 삼성</span><span class="wv" id="wHS">–</span></button>
+      <button type="button" class="cell" data-pair="hm"><span class="lbl">하닉 / MU</span><span class="wv" id="wHM">–</span></button>
+      <button type="button" class="cell" data-pair="sm"><span class="lbl">삼성 / MU</span><span class="wv" id="wSM">–</span></button>
     </div>
-    <p class="wsay" id="wSay">마이크론 시세를 불러오는 중…</p>
-    <p class="hint">숫자는 앞 종목이 뒤 종목보다 평소에 비해 얼마나 비싼지(갭 점수)입니다. 한 종목이 나머지 둘과 모두 ±1 넘게 같은 쪽으로 벌어졌으면 그 종목이 튄 것으로 봅니다. 마이크론은 주로 미국장(23:30~06:00)에 움직여서, 한국장 시간에 벌어진 차이는 미국장이 열리면 바뀔 수 있어요.</p>
+    <p class="wsay" id="wSay">시세를 불러오는 중…</p>
+    <details class="more" data-k="who"><summary>설명</summary><div class="in">
+      <p class="hint">숫자는 앞 종목이 뒤 종목보다 평소에 비해 얼마나 비싼지(갭 점수)입니다. 한 종목이 나머지 둘과 모두 ±1 넘게 같은 쪽으로 벌어졌으면 그 종목이 튄 것으로 봅니다. 칸을 누르면 그 쌍으로 바뀝니다. 마이크론은 주로 미국장에, 삼성·하이닉스는 한국장에 움직여서, 한쪽 장만 열린 시간에 벌어진 차이는 다른 장이 열리면 바뀔 수 있어요.</p>
+    </div></details>
   </section>
 
   <section class="panel alarm" aria-label="신호 알림">
     <div class="arow">
-      <div><div class="atitle">신호 알림</div><div class="asub" id="aState">확인 중…</div></div>
+      <div><div class="atitle">신호 알림 · <span id="aPair">삼성·하이닉스</span></div><div class="asub" id="aState">확인 중…</div></div>
       <button type="button" class="btn primary" id="aToggle">알림 켜기</button>
     </div>
-    <div class="albl">알릴 간격 · 여러 개 고르면 모두 같은 쪽으로 넘을 때만</div>
-    <div class="seg" role="group" aria-label="알릴 간격" id="aIvs">
-      <button type="button" data-iv="5m">5분</button><button type="button" data-iv="15m">15분</button><button type="button" data-iv="1h">1시간</button><button type="button" data-iv="4h">4시간</button><button type="button" data-iv="1d">일봉</button>
-    </div>
-    <div class="grid2">
-      <label class="f">알림 기준: 갭 점수 ±<input type="number" id="aE" min="0.5" max="4" step="0.1" value="2"></label>
-      <label class="f">재알림 기준: 갭 점수 ±<input type="number" id="aX" min="0" max="3" step="0.1" value="0.5"></label>
-    </div>
-    <div class="albl" style="margin-top:0">한 번 알린 뒤에는 갭 점수가 재알림 기준 안으로 돌아와야 같은 쪽을 다시 알려요.</div>
     <div class="asub" id="aNow"></div>
+    <div class="asub" id="aOthers" hidden></div>
     <p class="hint" id="aHint" hidden></p>
-    <button type="button" class="btn" id="aTest" style="align-self:flex-start" hidden>테스트 알림 보내기</button>
+    <details class="more" data-k="alarm"><summary>알림 조건</summary><div class="in">
+      <div class="albl">알릴 간격 · 여러 개 고르면 모두 같은 쪽으로 넘을 때만</div>
+      <div class="seg" role="group" aria-label="알릴 간격" id="aIvs">
+        <button type="button" data-iv="5m">5분</button><button type="button" data-iv="15m">15분</button><button type="button" data-iv="1h">1시간</button><button type="button" data-iv="4h">4시간</button><button type="button" data-iv="1d">일봉</button>
+      </div>
+      <div class="grid2">
+        <label class="f">알림 기준: 갭 점수 ±<input type="number" id="aE" min="0.5" max="4" step="0.1" value="2"></label>
+        <label class="f">재알림 기준: 갭 점수 ±<input type="number" id="aX" min="0" max="3" step="0.1" value="0.5"></label>
+      </div>
+      <div class="albl" style="margin-top:0">한 번 알린 뒤에는 갭 점수가 재알림 기준 안으로 돌아와야 같은 쪽을 다시 알려요. 조건은 종목 쌍마다 따로입니다.</div>
+      <button type="button" class="btn" id="aTest" style="align-self:flex-start" hidden>테스트 알림 보내기</button>
+    </div></details>
   </section>
 
   <section class="panel" aria-label="갭 흐름과 뉴스">
@@ -238,9 +265,12 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
       </span>
       <span class="vinfo" id="vinfo"></span>
     </div>
-    <p class="how">두 손가락으로 벌리면 확대, 옆으로 끌면 지난 구간이 보입니다(PC는 마우스 휠·끌기, 더블클릭하면 처음 보기). 차트를 누르면 그 시점 값이 위에 나옵니다. 주황 구역은 하이닉스가, 파란 구역은 삼성이 평소보다 비싼 구간이고 보라색 번호는 뉴스예요. 주황 캔들은 그 사이 하이닉스가 더 오른 것(갭 점수 상승), 파랑 캔들은 삼성이 더 오른 것입니다. 꼬리(고가·저가)는 두 종목이 같은 때 고점·저점을 찍었다고 보고 추정한 값입니다.</p>
+    <details class="more" data-k="how" style="margin-top:6px"><summary>차트 보는 법</summary><div class="in">
+      <p class="how" style="margin:0">두 손가락으로 벌리면 확대, 옆으로 끌면 지난 구간이 보입니다(PC는 마우스 휠·끌기, 더블클릭하면 처음 보기). 차트를 누르면 그 시점 값이 위에 나옵니다. 위쪽 색 구역은 ‘<span class="nmH">하이닉스</span> 비쌈’, 아래쪽 색 구역은 ‘<span class="nmS">삼성</span> 비쌈’ 구간이고 보라색 번호는 뉴스예요. <span class="nmH">하이닉스</span> 색 캔들은 그 사이 <span class="nmH">하이닉스</span> 쪽이 더 오른 것(갭 점수 상승), <span class="nmS">삼성</span> 색 캔들은 <span class="nmS">삼성</span> 쪽이 더 오른 것입니다. 꼬리(고가·저가)는 두 종목이 같은 때 고점·저점을 찍었다고 보고 추정한 값입니다.</p>
+    </div></details>
 
-    <div class="chead" style="margin-top:14px">
+    <details class="more" data-k="news" style="margin-top:6px"><summary>뉴스 핀 · 뉴스 뒤 갭 변화</summary><div class="in">
+    <div class="chead">
       <h2 style="font-size:15px">뉴스 뒤 갭이 어떻게 움직였나</h2>
       <div style="display:flex;gap:8px"><button type="button" class="btn pin" id="bNow">지금 뉴스 찍기</button><button type="button" class="btn" id="bNewNews">+ 시각 지정</button></div>
     </div>
@@ -253,9 +283,10 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
       <div style="display:flex;gap:8px;margin-top:8px"><button type="submit" class="btn primary">추가</button><button type="button" class="btn" id="bCancelNews">취소</button></div>
     </form>
     <div class="news" id="news"></div>
+    </div></details>
   </section>
 
-  <details class="fold">
+  <details class="fold" data-k="set">
     <summary>신호 기준 바꾸기</summary>
     <div class="in">
       <div class="grid2">
@@ -268,13 +299,13 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
       <div class="grid2">
         <label class="f">삼성 종목 이름<input type="text" id="cS" value="xyz:SMSN"></label>
         <label class="f">하이닉스 종목 이름<input type="text" id="cH" value="xyz:SKHX"></label>
-        <label class="f">비교 종목 이름 (마이크론)<input type="text" id="cM" value="xyz:MU"></label>
+        <label class="f">마이크론 종목 이름<input type="text" id="cM" value="xyz:MU"></label>
       </div>
       <button type="button" class="btn" id="bReload" style="align-self:flex-start">종목 다시 불러오기</button>
     </div>
   </details>
 
-  <details class="fold">
+  <details class="fold" data-k="bt">
     <summary>규칙대로 매매했다면</summary>
     <div class="in">
       <p class="hint">불러온 캔들 범위에서, 갭 점수가 진입 기준을 넘으면 비싼 쪽 숏·싼 쪽 롱을 같은 금액으로 잡고 청산 기준에서 정리했다고 가정한 결과입니다. 펀딩비는 빠져 있습니다.</p>
@@ -283,12 +314,14 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
         <div><div class="lbl">최대 낙폭</div><div class="v" id="bDD">–</div></div>
         <div><div class="lbl">거래 / 승률</div><div class="v" id="bN">–</div></div>
       </div>
+      <div class="tbl" id="bSess"></div>
+      <p class="hint" style="font-size:12px">진입 시각 기준으로 나눈 결과입니다. 한쪽 장만 열린 시간의 신호가 더 잘 맞는지 볼 수 있어요. 거래 수가 적으면 우연일 수 있습니다.</p>
       <label class="f" style="max-width:220px">편도 수수료 % (다리 하나당)<input type="number" id="fee" min="0" max="1" step="0.005" value="0.05"></label>
       <details><summary style="cursor:pointer;font-size:14px">거래 내역</summary><div class="tbl" id="trades"></div></details>
     </div>
   </details>
 
-  <p class="fine">시세는 하이퍼리퀴드 공개 API에서 브라우저가 직접 받아옵니다. 두 계약 모두 1주당 달러 가격이라 환율 영향은 비율에서 상쇄됩니다. 한국 장이 닫힌 시간(주말·야간)의 가격은 현물이 아니라 선물 거래로만 정해져 변동이 클 수 있습니다. 뉴스 핀은 이 브라우저에만 저장됩니다. 투자 판단은 본인 책임입니다.</p>
+  <p class="fine">시세는 하이퍼리퀴드 공개 API에서 브라우저가 직접 받아옵니다. 모든 계약이 1주당 달러 가격이라 환율 영향은 비율에서 상쇄됩니다. 각 종목의 정규장이 닫힌 시간(주말·야간)의 가격은 현물이 아니라 선물 거래로만 정해져 변동이 클 수 있습니다. 장 시간은 공휴일을 따지지 않습니다. 뉴스 핀은 이 브라우저에만 저장됩니다. 투자 판단은 본인 책임입니다.</p>
 </div>
 
 <script>
@@ -304,52 +337,90 @@ const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},se
 const kst=(t,withDate=true)=>iv==='1d'?new Date(t).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',year:'2-digit',month:'2-digit',day:'2-digit'}).replace(/\.$/,'').replace(/\. /g,'.'):new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false,...(withDate?{month:'2-digit',day:'2-digit'}:{}),hour:'2-digit',minute:'2-digit'}).replace(/(\d+)\. (\d+)\. /,'$1.$2 ');
 const pct=(v,d=1)=>(v>=0?'+':'')+(v*100).toFixed(d)+'%';
 const usd=v=>'$'+(v>=100?v.toFixed(2):v.toFixed(3));
+// 종목과 쌍. 쌍의 lo는 비율의 분모(◀, 파랑 자리), hi는 분자(▶, 주황 자리)입니다. 갭 점수가 +면 hi가 비쌈.
+const STOCK={S:{name:'삼성',ga:'이',def:'xyz:SMSN'},H:{name:'하이닉스',ga:'가',def:'xyz:SKHX'},M:{name:'마이크론',ga:'이',def:'xyz:MU'}};
+const PAIRS={sh:{lo:'S',hi:'H',label:'삼성·하이닉스'},hm:{lo:'M',hi:'H',label:'하이닉스·마이크론'},sm:{lo:'M',hi:'S',label:'삼성·마이크론'}};
+// 어느 정규장이 열려 있나: 'kr' 한국장(평일 09:00~15:30 KST), 'us' 미국장(평일 09:30~16:00 뉴욕 시각), 'off' 둘 다 닫힘. 공휴일은 따지지 않습니다.
+const SESS={kr:'한국장',us:'미국장',off:'정규장 밖'};
+const nyFmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',hour:'numeric',minute:'numeric',hourCycle:'h23'});
+const nyParts=t=>{const p={};nyFmt.formatToParts(new Date(t)).forEach(x=>p[x.type]=x.value);return p};
+function sessionAt(t){
+  const k=new Date(t+9*3600e3),kd=k.getUTCDay(),km=k.getUTCHours()*60+k.getUTCMinutes();
+  if(kd>=1&&kd<=5&&km>=540&&km<930)return 'kr';
+  const p=nyParts(t),um=(+p.hour%24)*60+ +p.minute;
+  return !['Sat','Sun'].includes(p.weekday)&&um>=570&&um<960?'us':'off';
+}
+// 미국 정규장을 한국 시각으로: 서머타임이면 22:30~05:00, 아니면 23:30~06:00
+function usHoursKst(){
+  const now=Date.now(),off=((+nyParts(now).hour%24)-new Date(now).getUTCHours()+24)%24-24;
+  const f=h=>{h=(h%24+24)%24;return `${String(Math.floor(h)).padStart(2,'0')}:${h%1?'30':'00'}`};
+  return `${f(9.5-off+9)}~${f(16-off+9)}`;
+}
 
 // 신호 알림을 눌러 열면 ?iv=1h(동시 알림은 ?iv=15m)로 그 간격을 보여 줍니다.
 const qIv=new URLSearchParams(location.search).get('iv');
 let iv=IV[qIv]?qIv:store.get('hlgap.iv')||'15m';
-let coinS=store.get('hlgap.cS')||'xyz:SMSN', coinH=store.get('hlgap.cH')||'xyz:SKHX', coinM=store.get('hlgap.cM')||'xyz:MU';
-$('cS').value=coinS;$('cH').value=coinH;$('cM').value=coinM;
-['win','entry','exit','stop','fee','aE','aX'].forEach(id=>{const v=store.get('hlgap.f.'+id);if(v!=null&&v!=='')$(id).value=v;$(id).addEventListener('change',()=>store.set('hlgap.f.'+id,$(id).value))});
-let cS=new Map(), cH=new Map();   // t -> {t,T,o,h,l,c}
-let cMu=new Map();                // 비교 종목(마이크론) t -> 종가
+// 종목 표기(하이퍼리퀴드). '신호 기준 바꾸기'에서 바꿀 수 있습니다.
+const COIN={S:store.get('hlgap.cS')||STOCK.S.def,H:store.get('hlgap.cH')||STOCK.H.def,M:store.get('hlgap.cM')||STOCK.M.def};
+$('cS').value=COIN.S;$('cH').value=COIN.H;$('cM').value=COIN.M;
+// 알림을 눌러 열면 ?pair= 로 그 쌍을 보여 줍니다.
+const qPair=new URLSearchParams(location.search).get('pair');
+let pair=PAIRS[qPair]?qPair:PAIRS[store.get('hlgap.pair')]?store.get('hlgap.pair'):'sh';
+// coinS·coinH는 지금 고른 쌍의 낮은 쪽·높은 쪽 종목, NM은 그 이름·조사·티커입니다.
+let coinS,coinH,NM;
+function applyPair(){
+  const p=PAIRS[pair],lo=STOCK[p.lo],hi=STOCK[p.hi];coinS=COIN[p.lo];coinH=COIN[p.hi];
+  NM={s:lo.name,h:hi.name,sGa:lo.ga,hGa:hi.ga,tS:coinS.split(':').pop(),tH:coinH.split(':').pop()};
+  document.documentElement.dataset.pair=pair;document.title=`${p.label} 실시간 갭`;
+  document.querySelectorAll('.nmS').forEach(e=>e.textContent=NM.s);document.querySelectorAll('.nmH').forEach(e=>e.textContent=NM.h);
+  $('tS').textContent=`${NM.s} ${NM.tS}`;$('tH').textContent=`${NM.h} ${NM.tH}`;$('aPair').textContent=p.label;
+  [...$('pairSeg').children,...document.querySelectorAll('.who .cell')].forEach(b=>b.setAttribute('aria-pressed',b.dataset.pair===pair));
+}
+applyPair();
+['win','entry','exit','stop','fee'].forEach(id=>{const v=store.get('hlgap.f.'+id);if(v!=null&&v!=='')$(id).value=v;$(id).addEventListener('change',()=>store.set('hlgap.f.'+id,$(id).value))});
+let cand={S:new Map(),H:new Map(),M:new Map()};   // 종목별 t -> {t,T,o,h,l,c}
 let rows=[];                      // merged {t,T,s,h,S,H}: s·h는 종가, S·H는 각 종목 캔들
 let news=[];try{news=JSON.parse(store.get('hlgap.news')||'[]')}catch(e){}
 let sel=null,hoverI=null,ws=null,lastMsg=0,ctx={};
-// 알릴 간격(짧은 것부터). 예전에 고른 방식('1h'|'both')이 있으면 이어받습니다.
+// 알림 조건(종목 쌍마다 따로): 알릴 간격(짧은 것부터)·알림 기준·재알림 기준.
+// 삼성·하이닉스는 쌍을 고르기 전에 이 기기에 저장한 설정을 이어받습니다.
 // liveZ는 차트가 보고 있는 간격의 지금 갭 점수, sideZ는 다른 간격의 값입니다.
-let alarmIvs=(()=>{try{const a=JSON.parse(store.get('hlgap.aivs')||'null');if(Array.isArray(a)&&a.length&&a.every(v=>IV_NAME[v]))return a}catch(e){}
-  const m=store.get('hlgap.amode');return m==='both'?['15m','1h']:m==='1h'?['1h']:['15m']})(),liveZ=null,sideZ={};
-
+function loadAlarmSet(p){
+  try{const o=JSON.parse(store.get('hlgap.a.'+p)||'null');if(o&&Array.isArray(o.ivs)&&o.ivs.length&&o.ivs.every(v=>IV_NAME[v]))return o}catch(e){}
+  if(p!=='sh')return {ivs:['15m'],E:2,X:0.5};
+  let ivs=null;try{ivs=JSON.parse(store.get('hlgap.aivs')||'null')}catch(e){}
+  const m=store.get('hlgap.amode');if(!(Array.isArray(ivs)&&ivs.length&&ivs.every(v=>IV_NAME[v])))ivs=m==='both'?['15m','1h']:m==='1h'?['1h']:['15m'];
+  const e=store.get('hlgap.f.aE'),x=store.get('hlgap.f.aX');
+  return {ivs,E:e?+e:2,X:x!=null&&x!==''?+x:0.5};
+}
+let aset=loadAlarmSet(pair),alarmIvs=aset.ivs,liveZ=null,sideZ={};
 /* ---------- data ---------- */
 async function post(body){
   const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!r.ok)throw new Error('HTTP '+r.status);return r.json();
 }
+// 세 종목을 모두 받아 둡니다. 쌍을 바꿀 때 다시 받지 않고, '누가 튀었나'도 같은 캔들로 계산합니다.
 async function loadHistory(){
   setConn('wait','불러오는 중');showAlert('');
-  const end=Date.now(),start=end-IV[iv]*1200;
-  loadMu(start,end);
-  try{
-    const [a,b]=await Promise.all([coinS,coinH].map(c=>post({type:'candleSnapshot',req:{coin:c,interval:iv,startTime:start,endTime:end}})));
-    if(!Array.isArray(a)||!a.length||!Array.isArray(b)||!b.length)throw new Error('empty');
-    cS=new Map(a.map(k=>[k.t,ohlc(k)]));cH=new Map(b.map(k=>[k.t,ohlc(k)]));
-    remerge();render();openWS();loadCtx();
-  }catch(e){
-    setConn('bad','연결 안 됨');
-    showAlert(e.message==='empty'
-      ?`‘${coinS}’ 또는 ‘${coinH}’ 캔들이 비어 있습니다. ‘신호 기준 바꾸기’에서 종목 이름을 하이퍼리퀴드 표기와 같게 고쳐 주세요.`
-      :`하이퍼리퀴드 서버에 접속하지 못했습니다 (${e.message}). 이 파일을 claude.ai 앱 안에서 열었다면 외부 접속이 막혀 있으니, 크롬·사파리 같은 일반 브라우저에서 열어 주세요.`);
+  const end=Date.now(),start=end-IV[iv]*1200,at=iv,ks=['S','H','M'];
+  // 종목마다: 캔들 배열, 비었으면 null, 접속 실패면 undefined
+  const got=await Promise.all(ks.map(k=>post({type:'candleSnapshot',req:{coin:COIN[k],interval:at,startTime:start,endTime:end}}).then(a=>Array.isArray(a)&&a.length?a:null,()=>undefined)));
+  if(at!==iv)return;
+  ks.forEach((k,j)=>{cand[k]=new Map((got[j]||[]).map(x=>[x.t,ohlc(x)]))});
+  const p=PAIRS[pair],bad=[p.lo,p.hi].filter(k=>!got[ks.indexOf(k)]);
+  if(bad.length){
+    setConn('bad','연결 안 됨');rows=[];render();
+    showAlert(bad.every(k=>got[ks.indexOf(k)]===null)
+      ?`‘${bad.map(k=>COIN[k]).join('’, ‘')}’ 캔들이 비어 있습니다. ‘신호 기준 바꾸기’에서 종목 이름을 하이퍼리퀴드 표기와 같게 고쳐 주세요.`
+      :`하이퍼리퀴드 서버에 접속하지 못했습니다. 이 파일을 claude.ai 앱 안에서 열었다면 외부 접속이 막혀 있으니, 크롬·사파리 같은 일반 브라우저에서 열어 주세요.`);
+    return;
   }
-}
-async function loadMu(start,end){
-  const at=iv,coin=coinM;cMu=new Map();drawWho();
-  try{const a=await post({type:'candleSnapshot',req:{coin,interval:at,startTime:start,endTime:end}});if(at===iv&&coin===coinM&&Array.isArray(a))cMu=new Map(a.map(k=>[k.t,+k.c]))}catch(e){}
-  if(at===iv&&coin===coinM)drawWho();
+  remerge();render();openWS();loadCtx();
 }
 function ohlc(k){return {t:k.t,T:k.T,o:+k.o,h:+k.h,l:+k.l,c:+k.c}}
 function remerge(){
-  const out=[];for(const [t,s] of cS){const h=cH.get(t);if(h)out.push({t,T:s.T,s:s.c,h:h.c,S:s,H:h})}
+  const p=PAIRS[pair],A=cand[p.lo],B=cand[p.hi];
+  const out=[];for(const [t,s] of A){const h=B.get(t);if(h)out.push({t,T:s.T,s:s.c,h:h.c,S:s,H:h})}
   out.sort((x,y)=>x.t-y.t);rows=out.slice(-1200);
 }
 async function loadCtx(){
@@ -371,12 +442,11 @@ let renderQ=false;
 function openWS(){
   try{ws&&ws.close()}catch(e){}
   const sock=new WebSocket(WSS);ws=sock;
-  sock.onopen=()=>{[coinS,coinH,coinM].forEach(c=>sock.send(JSON.stringify({method:'subscribe',subscription:{type:'candle',coin:c,interval:iv}})));setConn('live','실시간')};
+  sock.onopen=()=>{Object.values(COIN).forEach(c=>sock.send(JSON.stringify({method:'subscribe',subscription:{type:'candle',coin:c,interval:iv}})));setConn('live','실시간')};
   sock.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
     if(m.channel!=='candle'||!m.data)return;const k=m.data;lastMsg=Date.now();
     const same=c=>k.s===c||String(k.s).toLowerCase()===c.toLowerCase()||c.endsWith(':'+k.s);if(k.i!==iv)return;
-    if(same(coinM)&&!same(coinS)&&!same(coinH))cMu.set(k.t,+k.c);
-    else{const map=same(coinS)?cS:same(coinH)?cH:null;if(!map)return;map.set(k.t,ohlc(k))}
+    const key=['S','H','M'].find(x=>same(COIN[x]));if(!key)return;cand[key].set(k.t,ohlc(k));
     if(!renderQ){renderQ=true;setTimeout(()=>{renderQ=false;remerge();render()},800)}};
   sock.onclose=()=>{if(ws!==sock)return;setConn('wait','재연결 중');setTimeout(()=>{if(ws===sock)openWS()},3000)};
   sock.onerror=()=>{};
@@ -450,7 +520,7 @@ function drawMain(st,a,b,rx){
   const inView=i=>i>=a&&i<=b;
   let s=`<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="갭 점수 추이와 뉴스">`;
   s+=`<rect x="${L}" y="${T}" width="${Wd-L-R}" height="${y(E)-T}" fill="var(--hynzone)"/><rect x="${L}" y="${y(-E)}" width="${Wd-L-R}" height="${H-B-y(-E)}" fill="var(--samzone)"/>`;
-  s+=`<text class="zl" x="${L+6}" y="${T+15}">하이닉스 비쌈</text><text class="zl" x="${L+6}" y="${H-B-6}">삼성 비쌈</text>`;
+  s+=`<text class="zl" x="${L+6}" y="${T+15}">${NM.h} 비쌈</text><text class="zl" x="${L+6}" y="${H-B-6}">${NM.s} 비쌈</text>`;
   ticks(lo,hi,4).forEach(t=>{s+=`<line x1="${L}" x2="${Wd-R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(t)+4}" text-anchor="end">${t>0?'+':''}${t}</text>`});
   s+=`<line x1="${L}" x2="${Wd-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
   [a,a+Math.floor((N-1)/2),b].forEach((i,j)=>{s+=`<text x="${x(i)}" y="${H-6}" text-anchor="${['start','middle','end'][j]}">${kst(rows[i].t)}</text>`});
@@ -485,7 +555,7 @@ function drawHover(){
   else{xh.setAttribute('visibility','hidden');hd.setAttribute('visibility','hidden')}
   const r=rows[i],zz=st.z[i],k=candle?gapCandle(st,i):null,sg=v=>(v>0?'+':'')+v.toFixed(2);
   const zTxt=k?`시 <span class="num">${sg(k.o)}</span> 고 <span class="num">${sg(k.hi)}</span> 저 <span class="num">${sg(k.lo)}</span> 종 <span class="num">${sg(k.c)}</span>`:`<span class="num">${zz==null?'–':sg(zz)}</span>`;
-  $('readout').innerHTML=`<span class="num">${kst(r.t)}</span><span>갭 점수 ${zTxt}</span><span>삼성 <span class="num">${usd(r.s)}</span></span><span>하이닉스 <span class="num">${usd(r.h)}</span></span>`;
+  $('readout').innerHTML=`<span class="num">${kst(r.t)}</span><span>갭 점수 ${zTxt}</span><span>${NM.s} <span class="num">${usd(r.s)}</span></span><span>${NM.h} <span class="num">${usd(r.h)}</span></span>`;
 }
 
 /* ---------- 차트 확대·이동 ---------- */
@@ -567,7 +637,7 @@ function drawNews(rx){
   const box=$('news');
   if(!rx.length){box.innerHTML=`<div class="empty">헤드라인을 보자마자 ‘지금 뉴스 찍기’를 누르면 그 시각에 핀이 찍히고, 15분·1시간·4시간·24시간 뒤 갭 변화가 자동으로 채워집니다. 지난 뉴스는 ‘+ 시각 지정’으로 넣으세요.</div>`;return}
   box.innerHTML=rx.map(r=>`<div role="button" tabindex="0" class="nitem" data-id="${r.id}" aria-pressed="${r.id===sel}"><span class="no">${r.no}</span><span><span class="dt">${new Date(r.t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</span><br><span class="tt"></span><span class="chips">${r.out?'<span class="chip">불러온 캔들 범위 밖 · 간격을 늘려 보세요</span>':r.steps.map(chip).join('')+(r.z0!=null&&r.zNow!=null?`<span class="chip">점수 <b>${r.z0.toFixed(1)} → ${r.zNow.toFixed(1)}</b></span>`:'')}</span></span><button type="button" class="del" aria-label="삭제" data-del="${r.id}">×</button></div>`).join('')
-    +`<p class="hint" style="font-size:12px">▲ 하이닉스가 삼성보다 더 오름(갭 확대) · ▼ 삼성이 더 오름. 뉴스 직전 마감 캔들 대비 변화입니다.</p>`;
+    +`<p class="hint" style="font-size:12px">▲ ${NM.h}${NM.hGa} ${NM.s}보다 더 오름(갭 확대) · ▼ ${NM.s}${NM.sGa} 더 오름. 뉴스 직전 마감 캔들 대비 변화입니다.</p>`;
   box.querySelectorAll('.nitem').forEach((el,j)=>{el.querySelector('.tt').textContent=rx[j].title||'(제목 없음)';
     el.addEventListener('click',ev=>{if(ev.target.dataset.del)return;selectNews(el.dataset.id,false)});
     el.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();selectNews(el.dataset.id,false)}})});
@@ -599,13 +669,15 @@ function render(){
   const from=Math.min(n-10,st.W-1);
   $('winHint').textContent=`지금 설정은 최근 ${st.W}개 캔들 ≈ ${spanTxt(st.W*IV[iv])}을 ‘평소’로 봅니다(${iv} 기준). 알림도 같은 캔들 수로 간격마다 계산합니다.`;
   const zl=st.z[n-1],ratio=rows[n-1].h/rows[n-1].s,dev=ratio/Math.exp(st.mu[n-1])-1;
-  $('hDate').textContent=`${kst(rows[n-1].t)} · ${iv} 캔들 · 최근 ${spanTxt(st.W*IV[iv])} 평소와 비교`;
+  $('hDate').textContent=`${kst(rows[n-1].t)} · ${iv} 캔들 · 최근 ${spanTxt(st.W*IV[iv])} 평소와 비교 · 지금 ${SESS[sessionAt(Date.now())]}`;
+  drawSess();
   let v,line;
-  if(Math.abs(zl)>=S){v=`<span class="${zl>0?'h':'s'}">${zl>0?'하이닉스':'삼성'}</span>가 비정상적으로 비쌈`;line=`손절 기준(±${S})을 넘었습니다. 관계가 바뀌었을 수 있어 새로 들어가기보다 정리를 검토할 구간입니다.`}
-  else if(zl>=E){v=`<span class="h">하이닉스</span>가 평소보다 비쌈`;line='진입 신호: SKHX 숏 · SMSN 롱 (같은 금액).'}
-  else if(zl<=-E){v=`<span class="s">삼성</span>이 평소보다 비쌈`;line='진입 신호: SMSN 숏 · SKHX 롱 (같은 금액).'}
+  const who=up=>`<span class="${up?'h':'s'}">${up?NM.h:NM.s}</span>${up?NM.hGa:NM.sGa}`;
+  if(Math.abs(zl)>=S){v=`${who(zl>0)} 비정상적으로 비쌈`;line=`손절 기준(±${S})을 넘었습니다. 관계가 바뀌었을 수 있어 새로 들어가기보다 정리를 검토할 구간입니다.`}
+  else if(zl>=E){v=`${who(true)} 평소보다 비쌈`;line=`진입 신호: ${NM.tH} 숏 · ${NM.tS} 롱 (같은 금액).`}
+  else if(zl<=-E){v=`${who(false)} 평소보다 비쌈`;line=`진입 신호: ${NM.tS} 숏 · ${NM.tH} 롱 (같은 금액).`}
   else if(Math.abs(zl)<=X){v='평소 수준';line='갭이 평균 근처입니다. 보유 중이면 청산 구간이고, 새 신호는 없습니다.'}
-  else{v=`평소 범위 안 · <span class="${zl>0?'h':'s'}">${zl>0?'하이닉스':'삼성'}</span> 쪽으로 기움`;line=`진입 기준까지 갭 점수 ${(E-Math.abs(zl)).toFixed(1)} 남았습니다.`}
+  else{v=`평소 범위 안 · <span class="${zl>0?'h':'s'}">${zl>0?NM.h:NM.s}</span> 쪽으로 기움`;line=`진입 기준까지 갭 점수 ${(E-Math.abs(zl)).toFixed(1)} 남았습니다.`}
   $('hVerdict').innerHTML=v;$('hLine').textContent=line;
   $('hZ').textContent=(zl>0?'+':'')+zl.toFixed(2);$('hDev').textContent=pct(dev,2);$('hRatio').textContent=ratio.toFixed(4);
   $('pS').textContent=usd(rows[n-1].s);$('pH').textContent=usd(rows[n-1].h);
@@ -620,19 +692,29 @@ function render(){
   const bt=backtest(st.z,from),closed=bt.trades.filter(t=>t.out);
   $('bRet').innerHTML=`<span class="${bt.ret>=0?'pos':'neg'}">${pct(bt.ret)}</span>`;$('bDD').textContent=pct(bt.mdd);
   $('bN').textContent=`${closed.length} / ${closed.length?Math.round(closed.filter(t=>t.ret>0).length/closed.length*100)+'%':'–'}`;
-  $('trades').innerHTML=bt.trades.length?`<table><thead><tr><th>진입</th><th>청산</th><th>포지션</th><th>수익</th></tr></thead><tbody>${bt.trades.slice().reverse().map(t=>`<tr><td>${kst(t.in)}</td><td>${t.out?kst(t.out):'보유 중'}${t.stop?' (손절)':''}</td><td>${t.dir<0?'SKHX숏 SMSN롱':'SMSN숏 SKHX롱'}</td><td class="${t.ret>=0?'pos':'neg'}">${pct(t.ret,2)}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">이 범위에서는 신호가 없었습니다.</p>';
+  $('trades').innerHTML=bt.trades.length?`<table><thead><tr><th>진입</th><th>청산</th><th>포지션</th><th>수익</th></tr></thead><tbody>${bt.trades.slice().reverse().map(t=>`<tr><td>${kst(t.in)}</td><td>${t.out?kst(t.out):'보유 중'}${t.stop?' (손절)':''}</td><td>${t.dir<0?`${NM.tH}숏 ${NM.tS}롱`:`${NM.tS}숏 ${NM.tH}롱`}</td><td class="${t.ret>=0?'pos':'neg'}">${pct(t.ret,2)}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">이 범위에서는 신호가 없었습니다.</p>';
+  const bs={kr:[],us:[],off:[]};closed.forEach(t=>bs[sessionAt(t.in)].push(t.ret));
+  $('bSess').innerHTML=closed.length?`<table><thead><tr><th>진입 시간대</th><th>거래</th><th>승률</th><th>평균 수익</th></tr></thead><tbody>${Object.entries(bs).map(([k,a])=>{const m=a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+    return `<tr><td>${SESS[k]}</td><td>${a.length}</td><td>${a.length?Math.round(a.filter(r=>r>0).length/a.length*100)+'%':'–'}</td><td class="${m==null?'':m>=0?'pos':'neg'}">${m==null?'–':pct(m,2)}</td></tr>`}).join('')}</tbody></table>`:'';
 }
-// 누가 튀었나: 하닉/삼성(위 갭 점수와 같은 값), 하닉/마이크론, 삼성/마이크론 갭 점수를 나란히 보고,
-// 한 종목이 나머지 둘과 모두 같은 쪽으로 ±1 넘게 벌어졌으면 그 종목이 튄 것으로 봅니다.
+// 지금 장 시간과, 고른 쌍의 두 종목이 주로 움직이는 시간
+function drawSess(){
+  const ses=SESS[sessionAt(Date.now())],p=PAIRS[pair],other=p.lo==='M'?STOCK[p.hi]:null;
+  $('hSess').textContent=other
+    ?`지금은 ${ses}입니다. 마이크론은 미국장(${usHoursKst()}), ${other.name}${other.ga==='가'?'는':'은'} 한국장(09:00~15:30)에 주로 움직여요. 한쪽 장만 열린 시간에 벌어진 갭은 다른 장이 열리면 바뀔 수 있어요.`
+    :`지금은 ${ses}입니다. 두 종목 모두 한국장(09:00~15:30)에 주로 움직이고, 그 밖의 시간 가격은 선물 거래로만 정해집니다.`;
+}
+// 누가 튀었나: 세 쌍(하닉/삼성, 하닉/마이크론, 삼성/마이크론) 갭 점수를 같은 간격·기준 길이로 나란히 보고,
+// 한 종목이 나머지 둘과 모두 같은 쪽으로 ±1 넘게 벌어졌으면 그 종목이 튄 것으로 봅니다. 고른 쌍의 값은 위 갭 점수와 같습니다.
 function drawWho(){
-  const sg=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2),K=1;
-  $('wIv').textContent=`${iv} 캔들 · 최근 ${parseInt($('win').value)||96}개와 비교`;
-  const W=Math.max(20,Math.min(1000,parseInt($('win').value)||96)),pts=rows.filter(r=>cMu.has(r.t)).slice(-W);
-  const zOf=f=>{const lr=pts.map(f);let m=0,v=0;for(const x of lr)m+=x;m/=W;for(const x of lr)v+=(x-m)**2;v=Math.sqrt(v/(W-1));return v>0?(lr[W-1]-m)/v:0};
-  const ok=pts.length===W&&liveZ!=null,hs=liveZ,hm=ok?zOf(r=>Math.log(r.h/cMu.get(r.t))):null,sm=ok?zOf(r=>Math.log(r.s/cMu.get(r.t))):null;
+  const sg=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2),K=1,W=Math.max(20,Math.min(1000,parseInt($('win').value)||96));
+  $('wIv').textContent=`${iv} 캔들 · 최근 ${W}개와 비교`;
+  const zp=(lo,hi)=>{const A=cand[lo],B=cand[hi],ts=[...A.keys()].filter(t=>B.has(t)).sort((a,b)=>a-b).slice(-W);if(ts.length<W)return null;
+    const lr=ts.map(t=>Math.log(B.get(t).c/A.get(t).c));let m=0,v=0;for(const x of lr)m+=x;m/=W;for(const x of lr)v+=(x-m)**2;v=Math.sqrt(v/(W-1));return v>0?(lr[W-1]-m)/v:0};
+  const hs=zp('S','H'),hm=zp('M','H'),sm=zp('M','S');
   [['wHS',hs],['wHM',hm],['wSM',sm]].forEach(([id,v])=>{$(id).textContent=sg(v);$(id).classList.toggle('on',v!=null&&Math.abs(v)>=K)});
-  if(!ok){$('wSay').textContent=!rows.length||!cMu.size?'마이크론 시세를 불러오는 중…':`마이크론과 시각이 겹치는 캔들이 ${W}개보다 적어요.`;return}
-  const H='<span class="h">하이닉스</span>',S='<span class="s">삼성</span>',M='<span class="m">마이크론</span>',out=[];
+  if(hs==null||hm==null||sm==null){$('wSay').textContent=[...Object.values(cand)].some(m=>!m.size)?'세 종목 시세를 불러오는 중…':`세 종목의 시각이 겹치는 캔들이 ${W}개보다 적어요.`;return}
+  const H='<span class="kH">하이닉스</span>',S='<span class="kS">삼성</span>',M='<span class="kM">마이크론</span>',out=[];
   if(hs>=K&&hm>=K)out.push(`${H}가 혼자 비쌈`);
   if(hs<=-K&&hm<=-K)out.push(`${H}가 혼자 쌈`);
   if(hs<=-K&&sm>=K)out.push(`${S}이 혼자 비쌈`);
@@ -640,35 +722,56 @@ function drawWho(){
   if(hm<=-K&&sm<=-K)out.push(`${M}이 혼자 비쌈`);
   if(hm>=K&&sm>=K)out.push(`${M}이 혼자 쌈`);
   $('wSay').innerHTML=out.length?out.join(' · ')
-    :Math.abs(hs)<K?'세 종목 모두 평소 관계 근처예요.'
-    :`${hs>0?H:S} 쪽으로 기울었지만, 어느 한 종목만 튄 건 아니에요.`;
+    :[hs,hm,sm].every(v=>Math.abs(v)<K)?'세 종목 모두 평소 관계 근처예요.'
+    :'벌어진 쌍은 있지만, 어느 한 종목만 튄 건 아니에요.';
 }
 function setIv(v){iv=v;store.set('hlgap.iv',v);loadSpan();[...$('ivSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.iv===v))}
 $('ivSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.iv===iv)return;sideZ[iv]=liveZ;setIv(b.dataset.iv);hoverI=null;rows=[];render();loadHistory();loadSideZ()});
 ['win','entry','exit','stop','fee'].forEach(id=>$(id).addEventListener('change',render));
-['win','stop','aE','aX'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='win'){sideZ={};loadSideZ()}drawAlarm();syncAlarm()}));
-$('bReload').addEventListener('click',()=>{coinS=$('cS').value.trim();coinH=$('cH').value.trim();coinM=$('cM').value.trim()||'xyz:MU';store.set('hlgap.cS',coinS);store.set('hlgap.cH',coinH);store.set('hlgap.cM',coinM);rows=[];view.end=0;view.rightT=null;loadHistory();syncAlarm();sideZ={};loadSideZ()});
+['win','stop'].forEach(id=>$(id).addEventListener('change',()=>{if(id==='win'){sideZ={};loadSideZ()}drawAlarm();syncAlarm(true)}));
+$('bReload').addEventListener('click',()=>{['S','H','M'].forEach(k=>{COIN[k]=$('c'+k).value.trim()||STOCK[k].def;store.set('hlgap.c'+k,COIN[k])});applyPair();rows=[];view.end=0;view.rightT=null;loadHistory();syncAlarm(true);sideZ={};loadSideZ()});
+// 종목 쌍 바꾸기: 세 종목 캔들을 이미 받아 두었으므로 다시 묶어 그립니다. 알림 조건도 그 쌍의 것으로 바꿉니다.
+function setPair(p){
+  if(!PAIRS[p]||p===pair)return;
+  pair=p;store.set('hlgap.pair',p);applyPair();
+  aset=loadAlarmSet(p);alarmIvs=aset.ivs;showAlarmSet();sideZ={};
+  hoverI=null;view.end=0;view.rightT=null;
+  remerge();
+  if(rows.length<30){rows=[];render();loadHistory()}else render();
+  drawAlarm();loadSideZ();
+}
+$('pairSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)setPair(b.dataset.pair)});
+document.querySelectorAll('.who .cell').forEach(b=>b.addEventListener('click',()=>setPair(b.dataset.pair)));
 
 /* ---------- 신호 알림 (휴대폰 푸시) ---------- */
-// Cloudflare Worker가 1분마다 갭 점수를 계산해, 이 기기에서 정한 조건을 만족하면 푸시를 보냅니다.
-// 조건: 고른 간격(하나 이상)의 갭 점수가 모두 같은 쪽으로 알림 기준을 넘을 때. 다시 알림 기준 안으로 돌아와야 같은 쪽을 또 알립니다.
+// Cloudflare Worker가 1분마다 갭 점수를 계산해, 이 기기에서 정한 조건을 만족하면 푸시를 보냅니다. 종목 쌍마다 따로 켜고 끕니다.
+// 조건: 고른 간격(하나 이상)의 갭 점수가 모두 같은 쪽으로 알림 기준을 넘을 때. 재알림 기준 안으로 돌아와야 같은 쪽을 또 알립니다.
 // 화면을 닫아 둬도 옵니다. 조건과 평소 길이·손절·종목은 켤 때와 바꿀 때마다 서버에 함께 보냅니다.
 const PUSH_API=location.hostname.endsWith('github.io')?'https://dollar.calm6777.workers.dev':'';
-const alarmCfg=()=>({W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:Math.max(.5,Math.min(4,+$('aE').value||2)),X:Math.max(0,Math.min(3,+$('aX').value||0)),S:Math.max(1,Math.min(99,+$('stop').value||99)),coinS,coinH,ivs:alarmIvs});
+const clamp=(v,lo,hi,d)=>Math.max(lo,Math.min(hi,Number.isFinite(v)?v:d));
+// 서버가 쌍을 구분하는 키: "낮은쪽코인|높은쪽코인"
+const keyOf=p=>`${COIN[PAIRS[p].lo]}|${COIN[PAIRS[p].hi]}`;
+function alarmCfg(p=pair){
+  const A=p===pair?aset:loadAlarmSet(p);
+  return {W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:clamp(+A.E,.5,4,2),X:clamp(+A.X,0,3,.5),S:Math.max(1,Math.min(99,+$('stop').value||99)),coinS:COIN[PAIRS[p].lo],coinH:COIN[PAIRS[p].hi],ivs:A.ivs};
+}
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const pushOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const b64u=buf=>btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const fromB64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
-let alarmSub=null;
+let alarmSub=null,onPairs=new Set();   // 이 기기의 브라우저 푸시 구독(하나), 알림을 켠 쌍의 키
 async function pushApi(path,body){
   const r=await fetch(PUSH_API+'/api/push/'+path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'HTTP '+r.status);return j;
 }
+const alarmOnHere=()=>!!alarmSub&&onPairs.has(keyOf(pair));
 function drawAlarm(msg){
-  const on=!!alarmSub,E=alarmCfg().E,nm=alarmIvs.map(v=>IV_NAME[v]),what=alarmIvs.length===1?`${nm[0]}봉 갭 점수가 ±${E}를`:`${nm.join('·')}봉 갭 점수가 모두 같은 쪽으로 ±${E}를`;
+  const on=alarmOnHere(),E=alarmCfg().E,nm=alarmIvs.map(v=>IV_NAME[v]),what=alarmIvs.length===1?`${nm[0]}봉 갭 점수가 ±${E}를`:`${nm.join('·')}봉 갭 점수가 모두 같은 쪽으로 ±${E}를`;
   $('aState').textContent=on?`켜짐 · ${what} 넘으면 이 기기로 알려 드려요(1분마다 확인).`:`꺼짐 · 켜면 ${what} 넘을 때 화면을 닫아 둬도 알려 드려요.`;
   $('aToggle').textContent=on?'끄기':'알림 켜기';$('aToggle').classList.toggle('primary',!on);$('aTest').hidden=!on;
+  const others=alarmSub?[...onPairs].filter(k=>k!==keyOf(pair)).map(k=>{const p=Object.keys(PAIRS).find(q=>keyOf(q)===k);return p?PAIRS[p].label:k.replace('|',' · ')}):[];
+  $('aOthers').textContent=others.length?`다른 쌍 알림도 켜져 있어요: ${others.join(', ')}`:'';$('aOthers').hidden=!others.length;
   $('aHint').textContent=msg||'';$('aHint').hidden=!msg;
   drawAlarmNow();
 }
@@ -677,30 +780,38 @@ function drawAlarmNow(){
   const E=alarmCfg().E,f=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2);
   const zs=alarmIvs.map(v=>iv===v&&liveZ!=null?liveZ:sideZ[v]),one=alarmIvs.length===1;
   const over=alarmIvs.filter((v,i)=>zs[i]!=null&&Math.abs(zs[i])>=E).map(v=>IV_NAME[v]);
-  const st=zs.some(z=>z==null)?'':zs.every(z=>z>=E)?(one?' · 넘음(하이닉스 비쌈)':' · 모두 넘음(하이닉스 비쌈)'):zs.every(z=>z<=-E)?(one?' · 넘음(삼성 비쌈)':' · 모두 넘음(삼성 비쌈)')
+  const st=zs.some(z=>z==null)?'':zs.every(z=>z>=E)?` · ${one?'':'모두 '}넘음(${NM.h} 비쌈)`:zs.every(z=>z<=-E)?` · ${one?'':'모두 '}넘음(${NM.s} 비쌈)`
     :over.length===zs.length?' · 모두 넘었지만 방향이 달라요':over.length?` · ${over.join('·')}봉만 넘음`:' · 기준 안';
   $('aNow').innerHTML='지금 '+alarmIvs.map((v,i)=>`${IV_NAME[v]}봉 <span class="num">${f(zs[i])}</span>`).join(' · ')+st;
 }
 async function loadSideZ(){
   if(document.visibilityState!=='visible')return;
-  const W=alarmCfg().W,end=Date.now();
+  const W=alarmCfg().W,end=Date.now(),at=pair,cs=coinS,ch=coinH;
   await Promise.all(alarmIvs.filter(v=>v!==iv).map(async v=>{
     try{
-      const [a,b]=await Promise.all([coinS,coinH].map(c=>post({type:'candleSnapshot',req:{coin:c,interval:v,startTime:end-IV[v]*(W+Math.max(10,864e5/IV[v])),endTime:end}})));
+      const [a,b]=await Promise.all([cs,ch].map(c=>post({type:'candleSnapshot',req:{coin:c,interval:v,startTime:end-IV[v]*(W+Math.max(10,864e5/IV[v])),endTime:end}})));
       const hc=new Map(b.map(k=>[k.t,+k.c])),lr=a.filter(k=>hc.has(k.t)).sort((x,y)=>x.t-y.t).slice(-W).map(k=>Math.log(hc.get(k.t)/+k.c));
       let m=0,s=0;for(const x of lr)m+=x;m/=W;for(const x of lr)s+=(x-m)**2;s=Math.sqrt(s/(W-1));
-      sideZ[v]=lr.length<W?null:s>0?(lr[W-1]-m)/s:0;
+      if(at===pair)sideZ[v]=lr.length<W?null:s>0?(lr[W-1]-m)/s:0;
     }catch(e){}
   }));
   drawAlarmNow();
 }
 setInterval(loadSideZ,60000);document.addEventListener('visibilitychange',loadSideZ);
-function setIvs(a){alarmIvs=Object.keys(IV_NAME).filter(v=>a.includes(v));store.set('hlgap.aivs',JSON.stringify(alarmIvs));[...$('aIvs').children].forEach(b=>b.setAttribute('aria-pressed',alarmIvs.includes(b.dataset.iv)))}
+const saveAset=()=>store.set('hlgap.a.'+pair,JSON.stringify(aset));
+function setIvs(a){alarmIvs=Object.keys(IV_NAME).filter(v=>a.includes(v));aset.ivs=alarmIvs;saveAset();[...$('aIvs').children].forEach(b=>b.setAttribute('aria-pressed',alarmIvs.includes(b.dataset.iv)))}
+function showAlarmSet(){$('aE').value=aset.E;$('aX').value=aset.X;setIvs(aset.ivs)}
 // 간격 버튼은 켜고 끄는 방식입니다. 마지막 하나는 끌 수 없습니다.
 $('aIvs').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const v=b.dataset.iv,on=alarmIvs.includes(v);
   if(on&&alarmIvs.length===1)return drawAlarm('알릴 간격은 하나 이상 골라야 해요.');
-  setIvs(on?alarmIvs.filter(x=>x!==v):[...alarmIvs,v]);drawAlarm();syncAlarm();loadSideZ()});
-function syncAlarm(){if(alarmSub)pushApi('sub',{sub:alarmSub.toJSON(),cfg:alarmCfg()}).catch(()=>{})}
+  setIvs(on?alarmIvs.filter(x=>x!==v):[...alarmIvs,v]);drawAlarm();syncAlarm(false);loadSideZ()});
+$('aE').addEventListener('change',()=>{aset.E=clamp(+$('aE').value,.5,4,2);saveAset();drawAlarm();syncAlarm(false)});
+$('aX').addEventListener('change',()=>{aset.X=clamp(+$('aX').value,0,3,.5);saveAset();drawAlarm();syncAlarm(false)});
+// all이면 이 기기에서 켠 모든 쌍, 아니면 지금 쌍만 서버 조건을 새로 맞춥니다.
+function syncAlarm(all){
+  if(!alarmSub)return;
+  Object.keys(PAIRS).filter(p=>onPairs.has(keyOf(p))&&(all||p===pair)).forEach(p=>pushApi('sub',{sub:alarmSub.toJSON(),cfg:alarmCfg(p)}).catch(()=>{}));
+}
 async function alarmOn(){
   // 아이폰은 누른 직후에 바로 권한을 물어야 해서 맨 먼저 부릅니다.
   const perm=await Notification.requestPermission();
@@ -711,33 +822,40 @@ async function alarmOn(){
   if(sub&&sub.options.applicationServerKey&&b64u(sub.options.applicationServerKey)!==key){await sub.unsubscribe();sub=null}
   sub=sub||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:fromB64u(key)});
   await pushApi('sub',{sub:sub.toJSON(),cfg:alarmCfg()});
-  alarmSub=sub;drawAlarm('켰어요. ‘테스트 알림 보내기’로 이 기기에 잘 오는지 확인해 보세요.');
+  alarmSub=sub;onPairs.add(keyOf(pair));drawAlarm('켰어요. ‘테스트 알림 보내기’(알림 조건 안)로 이 기기에 잘 오는지 확인해 보세요.');
 }
+// 지금 쌍만 끕니다. 켜 둔 쌍이 하나도 없으면 브라우저 구독도 해지합니다.
 async function alarmOff(){
-  const sub=alarmSub;alarmSub=null;
-  await pushApi('unsub',{endpoint:sub.endpoint}).catch(()=>{});await sub.unsubscribe().catch(()=>{});drawAlarm();
+  const sub=alarmSub,k=keyOf(pair);
+  await pushApi('unsub',{endpoint:sub.endpoint,pair:k}).catch(()=>{});onPairs.delete(k);
+  if(!onPairs.size){alarmSub=null;await sub.unsubscribe().catch(()=>{})}
+  drawAlarm();
 }
 $('aToggle').addEventListener('click',async()=>{
   const b=$('aToggle');b.disabled=true;
-  try{await(alarmSub?alarmOff():alarmOn())}catch(e){drawAlarm(`알림을 바꾸지 못했어요 (${e.message}). 잠시 뒤 다시 눌러 주세요.`)}
+  try{await(alarmOnHere()?alarmOff():alarmOn())}catch(e){drawAlarm(`알림을 바꾸지 못했어요 (${e.message}). 잠시 뒤 다시 눌러 주세요.`)}
   b.disabled=false;
 });
 $('aTest').addEventListener('click',async()=>{
   const b=$('aTest');b.disabled=true;
-  try{await pushApi('test',{endpoint:alarmSub.endpoint});drawAlarm('테스트 알림을 보냈어요. 몇 초 안에 오지 않으면 휴대폰의 알림 설정을 확인해 주세요.')}
+  try{await pushApi('test',{endpoint:alarmSub.endpoint,pair:keyOf(pair)});drawAlarm('테스트 알림을 보냈어요. 몇 초 안에 오지 않으면 휴대폰의 알림 설정을 확인해 주세요.')}
   catch(e){drawAlarm(e.message)}
   b.disabled=false;
 });
-setIvs(alarmIvs);loadSideZ();
+showAlarmSet();loadSideZ();
 (async()=>{
   if(!pushOK){$('aToggle').disabled=true;
     return drawAlarm(isIOS&&!standalone?'아이폰은 사파리 공유 버튼 → ‘홈 화면에 추가’로 설치한 뒤, 홈 화면의 ‘갭 차트’ 앱에서 켤 수 있어요(iOS 16.4 이상).':'이 브라우저는 푸시 알림을 지원하지 않아요. 크롬이나 사파리에서 열어 주세요.')}
   try{const reg=await navigator.serviceWorker.getRegistration();alarmSub=(reg&&await reg.pushManager.getSubscription())||null}catch(e){}
   if(alarmSub&&Notification.permission!=='granted')alarmSub=null;
-  drawAlarm();syncAlarm();
+  // 서버에 이 기기가 켜 둔 쌍을 묻고, 이 기기에 저장된 조건으로 다시 맞춥니다.
+  if(alarmSub){try{const {alerts}=await pushApi('mine',{endpoint:alarmSub.endpoint});onPairs=new Set(alerts.map(a=>a.pair))}catch(e){return drawAlarm('알림 상태를 확인하지 못했어요. 잠시 뒤 다시 열어 주세요.')}}
+  drawAlarm();syncAlarm(true);
 })();
 let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(render,150)});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(!ws||ws.readyState>1))loadHistory()});
+// 접고 편 상태를 기기에 기억합니다.
+document.querySelectorAll('details[data-k]').forEach(d=>{const k='hlgap.open.'+d.dataset.k,v=store.get(k);if(v!=null)d.open=v==='1';d.addEventListener('toggle',()=>store.set(k,d.open?'1':'0'))});
 setIv(iv);setType(chartType);loadHistory();
 })();
 </script>

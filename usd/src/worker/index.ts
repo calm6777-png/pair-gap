@@ -3,11 +3,11 @@
 import { ALL_SYMBOLS } from "../lib/outlook.ts";
 import { fetchCalendar } from "./calendar.ts";
 import { fetchNews } from "./news.ts";
-import { checkGapAlerts, sendTest, subscribe, unsubscribe } from "./gap-alert.ts";
+import { checkGapAlerts, myAlerts, sendTest, subscribe, unsubscribe } from "./gap-alert.ts";
 import { vapidKeys } from "./push.ts";
 
 interface Env {
-  DB: D1Database; // 갭 신호 알림 구독(push_meta, gap_subs)
+  DB: D1Database; // 갭 신호 알림 구독(push_meta, gap_alerts)
 }
 
 const PLANS = {
@@ -119,12 +119,14 @@ async function pushRoute(request: Request, url: URL, env: Env): Promise<Response
       error = await subscribe(env.DB, body.sub, body.cfg);
       break;
     case "unsub":
-      await unsubscribe(env.DB, body.endpoint);
+      await unsubscribe(env.DB, body.endpoint, body.pair);
       error = null;
       break;
     case "test":
-      error = await sendTest(env.DB, body.endpoint);
+      error = await sendTest(env.DB, body.endpoint, body.pair);
       break;
+    case "mine": // 이 기기에서 알림을 켠 종목 쌍들
+      return respond(request, JSON.stringify({ alerts: await myAlerts(env.DB, body.endpoint) }), 0);
     default:
       return respond(request, JSON.stringify({ error: "없는 경로입니다." }), 0, 404);
   }

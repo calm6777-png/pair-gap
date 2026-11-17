@@ -35,10 +35,18 @@ export async function ensureTables(db: D1Database) {
   if (tablesReady) return;
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS push_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)"),
-    // cfg: 그 기기 화면의 신호 기준(JSON), side: 마지막으로 알린 쪽(h/s, 없으면 NULL)
+    // 기기·종목 쌍마다 한 줄. pair: "낮은쪽코인|높은쪽코인", cfg: 그 쌍의 알림 조건(JSON), side: 마지막으로 알린 쪽(h/s, 없으면 NULL)
+    db.prepare(
+      "CREATE TABLE IF NOT EXISTS gap_alerts (endpoint TEXT NOT NULL, pair TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, cfg TEXT NOT NULL, side TEXT, created TEXT NOT NULL, PRIMARY KEY (endpoint, pair))",
+    ),
+    // 쌍을 고르기 전에는 기기마다 한 줄(gap_subs)이었습니다. 남아 있으면 옮기고 비웁니다.
     db.prepare(
       "CREATE TABLE IF NOT EXISTS gap_subs (endpoint TEXT PRIMARY KEY NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, cfg TEXT NOT NULL, side TEXT, created TEXT NOT NULL)",
     ),
+    db.prepare(
+      "INSERT OR IGNORE INTO gap_alerts (endpoint,pair,p256dh,auth,cfg,side,created) SELECT endpoint, json_extract(cfg,'$.coinS')||'|'||json_extract(cfg,'$.coinH'), p256dh, auth, cfg, side, created FROM gap_subs",
+    ),
+    db.prepare("DELETE FROM gap_subs"),
   ]);
   tablesReady = true;
 }
@@ -120,7 +128,7 @@ export async function sendPush(db: D1Database, sub: PushRow, message: PushMessag
       signal: AbortSignal.timeout(8000),
     });
     if (res.status === 404 || res.status === 410) {
-      await db.prepare("DELETE FROM gap_subs WHERE endpoint=?").bind(sub.endpoint).run();
+      await db.prepare("DELETE FROM gap_alerts WHERE endpoint=?").bind(sub.endpoint).run();
       return "gone";
     }
     if (!res.ok) {
