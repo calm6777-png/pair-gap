@@ -8,6 +8,7 @@ export interface Bar {
 export interface GapPoint {
   t: number;
   z: number; // 갭 점수: 최근 W개 캔들의 log(하이닉스/삼성) 대비 표준점수. +면 하이닉스가 비쌈
+  p: number; // 평소 대비 가격 차이(%): (log(하이닉스/삼성) - 최근 W개 평균) × 100. 같은 금액 페어 손익과 같은 단위
   s: number; // 삼성 종가
   h: number; // 하이닉스 종가
 }
@@ -25,7 +26,7 @@ export function latestGapZ(sam: Bar[], hyn: Bar[], W: number): GapPoint | null {
   for (const v of lr) sd += (v - m) ** 2;
   sd = Math.sqrt(sd / (W - 1));
   const last = rows[rows.length - 1];
-  return { t: last.t, s: last.c, h: hc.get(last.t)!, z: sd > 0 ? (lr[W - 1] - m) / sd : 0 };
+  return { t: last.t, s: last.c, h: hc.get(last.t)!, z: sd > 0 ? (lr[W - 1] - m) / sd : 0, p: (lr[W - 1] - m) * 100 };
 }
 
 /**
@@ -43,9 +44,10 @@ export type Side = "h" | "s" | null; // 마지막으로 알린 쪽: h = 하이�
 /**
  * 갭 점수가 ±E를 넘으면 그쪽을 한 번 알리고, 평소 수준(±X 안)으로 돌아와야 같은 쪽을 다시 알립니다.
  * 기준선 근처에서 오르내릴 때 알림이 쏟아지지 않게 하려는 것입니다. 반대쪽으로 넘어가면 바로 알립니다.
+ * gap: 재알림 기준과 알림 기준 사이에 둘 최소 간격(갭 점수는 0.5, 가격 차이 %는 알림 기준의 1/4).
  */
-export function nextAlert(side: Side, z: number, E: number, X: number): { side: Side; alert: Side } {
-  const x = Math.max(0, Math.min(X, E - 0.5)); // 청산 기준이 진입 기준에 너무 가까우면 매번 다시 알리게 되므로 간격을 둠
+export function nextAlert(side: Side, z: number, E: number, X: number, gap = 0.5): { side: Side; alert: Side } {
+  const x = Math.max(0, Math.min(X, E - gap)); // 청산 기준이 진입 기준에 너무 가까우면 매번 다시 알리게 되므로 간격을 둠
   let s = side;
   if (s === "h" && z <= x) s = null;
   if (s === "s" && z >= -x) s = null;

@@ -21,7 +21,7 @@ test("알림 이름", () => {
 });
 
 test("알림 문구: 쌍에 맞는 이름·조사·매매 방향", () => {
-  const pt = (z: number) => ({ t: 0, z, s: 700, h: 840 });
+  const pt = (z: number, p = 0) => ({ t: 0, z, p, s: 700, h: 840 });
   const hm = parseCfg({ ...base, coinS: "xyz:MU", coinH: "xyz:SKHX", ivs: ["15m"] })!;
   const a = signalMessage("h", { z: 2.2, pts: [{ iv: "15m", p: pt(2.2) }] }, hm);
   assert.equal(a.title, "하이닉스가 마이크론 대비 평소보다 비쌈 · 15분봉");
@@ -35,4 +35,23 @@ test("알림 문구: 쌍에 맞는 이름·조사·매매 방향", () => {
   const odd = parseCfg({ ...base, coinS: "xyz:WDC", coinH: "xyz:SNDK", ivs: ["1h"] })!;
   assert.equal(signalMessage("h", { z: 2.5, pts: [{ iv: "1h", p: pt(2.5) }] }, odd).url, "./?iv=1h");
   assert.equal(signalMessage("h", { z: 2.5, pts: [{ iv: "1h", p: pt(2.5) }] }, odd).title, "SNDK이(가) WDC 대비 평소보다 비쌈 · 1시간봉");
+});
+
+test("가격 차이 % 기준: 예전 구독은 갭 점수, pct는 %기준이 모두 있어야 함", () => {
+  assert.equal(parseCfg(base)?.unit, "z");
+  assert.equal(parseCfg({ ...base, unit: "pct" }), null); // %기준이 없으면 받지 않음
+  assert.equal(parseCfg({ ...base, unit: "pct", Ep: 0.05, Xp: 0.3, Sp: 4 }), null); // 범위 밖
+  const c = parseCfg({ ...base, unit: "pct", Ep: 1.5, Xp: 0.3, Sp: 4, ivs: ["15m"] })!;
+  assert.deepEqual([c.unit, c.Ep, c.Xp, c.Sp, c.E], ["pct", 1.5, 0.3, 4, 2]);
+});
+
+test("가격 차이 % 알림 문구", () => {
+  const pt = (z: number, p: number) => ({ t: 0, z, p, s: 80, h: 560 });
+  const c = parseCfg({ ...base, unit: "pct", Ep: 1.5, Xp: 0.3, Sp: 4, ivs: ["15m", "1h"] })!;
+  const m = signalMessage("h", { z: 1.6, pts: [{ iv: "15m", p: pt(3.1, 1.6) }, { iv: "1h", p: pt(1.2, 1.9) }] }, c);
+  assert.equal(m.title, "하이닉스가 삼성 대비 평소보다 비쌈 · 15분·1시간 동시");
+  assert.match(m.body, /평소 대비 15분 \+1\.60% · 1시간 \+1\.90% \(기준 ±1\.5%\) · SKHX 숏 · SMSN 롱/);
+  const x = signalMessage("s", { z: -4.2, pts: [{ iv: "15m", p: pt(-2, -4.2) }] }, { ...c, ivs: ["15m"] });
+  assert.match(x.title, /비정상적으로/); // 갭 점수는 -2여도 %가 손절 기준 ±4%를 넘음
+  assert.match(x.body, /손절 기준 ±4%도 넘음/);
 });

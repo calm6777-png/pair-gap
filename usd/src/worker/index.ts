@@ -108,7 +108,8 @@ async function readBody(request: Request): Promise<Record<string, unknown> | nul
 
 async function pushRoute(request: Request, url: URL, env: Env): Promise<Response> {
   const route = url.pathname.slice("/api/push/".length);
-  if (route === "key" && request.method === "GET") return respond(request, JSON.stringify({ key: (await vapidKeys(env.DB)).publicKey }), 0);
+  // units: 이 Worker가 알아듣는 알림 단위. 화면은 이 값으로 Worker가 새 버전인지 압니다.
+  if (route === "key" && request.method === "GET") return respond(request, JSON.stringify({ key: (await vapidKeys(env.DB)).publicKey, units: ["z", "pct"] }), 0);
   if (request.method !== "POST") return respond(request, JSON.stringify({ error: "없는 경로입니다." }), 0, 404);
   if (!fromOurPage(request, url)) return respond(request, JSON.stringify({ error: "허용되지 않은 출처입니다." }), 0, 403);
   const body = await readBody(request);

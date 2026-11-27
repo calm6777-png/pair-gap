@@ -9,14 +9,28 @@ const IV_MS: Record<Interval, number> = { "5m": 300e3, "15m": 900e3, "1h": 3600e
 const IV_NAME: Record<Interval, string> = { "5m": "5분", "15m": "15분", "1h": "1시간", "4h": "4시간", "1d": "일" };
 const isInterval = (v: unknown): v is Interval => typeof v === "string" && Object.hasOwn(IV_MS, v);
 
+/** 알림 단위: 'z' 갭 점수, 'pct' 평소 대비 가격 차이(%) */
+export type Unit = "z" | "pct";
+
 export interface AlertCfg {
   ivs: Interval[]; // 알릴 간격. 짧은 것부터 정렬. 여러 개면 모두 넘을 때만 알림
   W: number; // 평소 기준 길이(캔들 수)
-  E: number; // 알림 기준 ±
-  X: number; // 다시 알림 기준 ± (여기 안으로 돌아오면 같은 쪽을 다시 알릴 수 있음)
-  S: number; // 손절 기준 ±
+  unit: Unit; // 아래 기준을 어느 단위로 볼지. 이 값이 없던 예전 구독은 'z'
+  E: number; // 알림 기준 ± (갭 점수)
+  X: number; // 다시 알림 기준 ± (갭 점수. 여기 안으로 돌아오면 같은 쪽을 다시 알릴 수 있음)
+  S: number; // 손절 기준 ± (갭 점수)
+  Ep?: number; // unit이 'pct'일 때 알림 기준 ±%
+  Xp?: number; // unit이 'pct'일 때 다시 알림 기준 ±%
+  Sp?: number; // unit이 'pct'일 때 손절 기준 ±%
   coinS: string; // 비율의 분모(낮은 쪽). 갭 점수가 -면 이 종목이 비쌈
   coinH: string; // 비율의 분자(높은 쪽). 갭 점수가 +면 이 종목이 비쌈
+}
+
+/** 이 구독의 단위에 맞춘 기준(E·X·S), 판단에 쓸 값, 표시 방법 */
+export function ruleOf(cfg: AlertCfg) {
+  return cfg.unit === "pct"
+    ? { E: cfg.Ep!, X: cfg.Xp!, S: cfg.Sp!, gap: cfg.Ep! / 4, val: (p: GapPoint) => p.p, what: "평소 대비", fmt: (v: number) => sign(v) + "%", th: (v: number) => `±${v}%` }
+    : { E: cfg.E, X: cfg.X, S: cfg.S, gap: 0.5, val: (p: GapPoint) => p.z, what: "갭 점수", fmt: sign, th: (v: number) => `±${v}` };
 }
 
 // 알림 문구에 쓰는 이름. 모르는 종목은 표기에서 ':' 뒤를 씁니다.
@@ -50,7 +64,12 @@ export function parseCfg(v: unknown): AlertCfg | null {
   const W = num(o.W, 20, 1000), E = num(o.E, 0.5, 4), X = num(o.X, 0, 3), S = num(o.S, 1, 99), coinS = coin(o.coinS), coinH = coin(o.coinH);
   const ivs = parseIvs(o);
   if (W == null || E == null || X == null || S == null || !coinS || !coinH || !ivs) return null;
-  return { ivs, W: Math.round(W), E, X, S, coinS, coinH };
+  const cfg: AlertCfg = { ivs, W: Math.round(W), unit: "z", E, X, S, coinS, coinH };
+  if (o.unit !== "pct") return cfg;
+  // 가격 차이 % 기준. 갭 점수 기준(E·X·S)도 함께 받아 두어, 이 값을 모르는 예전 Worker도 갭 점수로는 알릴 수 있게 합니다.
+  const Ep = num(o.Ep, 0.1, 20), Xp = num(o.Xp, 0, 10), Sp = num(o.Sp, 0.2, 50);
+  if (Ep == null || Xp == null || Sp == null) return null;
+  return { ...cfg, unit: "pct", Ep, Xp, Sp };
 }
 
 async function candles(name: string, iv: Interval, count: number): Promise<Bar[]> {
@@ -74,7 +93,7 @@ export async function gapNow(cfg: AlertCfg, iv: Interval): Promise<GapPoint | nu
   return latestGapZ(s, h, cfg.W);
 }
 
-/** 알림 판단에 쓰는 값. z는 고른 간격들이 함께 벗어난 정도(agreeZ)이고, pts는 간격별 갭 점수입니다(짧은 간격부터). */
+/** 알림 판단에 쓰는 값. z는 고른 간격들이 함께 벗어난 정도(agreeZ, 구독 단위로: 갭 점수 또는 %)이고, pts는 간격별 값입니다(짧은 간격부터). */
 export interface Reading {
   z: number;
   pts: { iv: Interval; p: GapPoint }[];
@@ -91,7 +110,8 @@ export async function reading(cfg: AlertCfg, point: (cfg: AlertCfg, iv: Interval
     if (!fresh(p, cfg.ivs[i])) return null;
     pts.push({ iv: cfg.ivs[i], p });
   }
-  return { z: agreeZ(pts.map((x) => x.p.z)), pts };
+  const R = ruleOf(cfg);
+  return { z: agreeZ(pts.map((x) => R.val(x.p))), pts };
 }
 
 const sign = (v: number) => (v >= 0 ? "+" : "") + v.toFixed(2);
@@ -101,27 +121,32 @@ const usd = (v: number) => "$" + (v >= 100 ? v.toFixed(2) : v.toFixed(3));
 export const ruleName = (ivs: Interval[]) => (ivs.length === 1 ? `${IV_NAME[ivs[0]]}봉` : `${ivs.map((v) => IV_NAME[v]).join("·")} 동시`);
 // 알림을 누르면 고른 간격 중 가장 짧은 간격으로 차트를 엽니다.
 const openUrl = (cfg: AlertCfg) => `./?iv=${cfg.ivs[0]}${PAIR_IDS[pairKey(cfg)] ? `&pair=${PAIR_IDS[pairKey(cfg)]}` : ""}`;
-const scoreText = (r: Reading) =>
-  r.pts.length === 1 ? `갭 점수 ${sign(r.pts[0].p.z)}` : `갭 점수 ${r.pts.map(({ iv, p }) => `${IV_NAME[iv]} ${sign(p.z)}`).join(" · ")}`;
+const scoreText = (r: Reading, cfg: AlertCfg) => {
+  const R = ruleOf(cfg);
+  return r.pts.length === 1 ? `${R.what} ${R.fmt(R.val(r.pts[0].p))}` : `${R.what} ${r.pts.map(({ iv, p }) => `${IV_NAME[iv]} ${R.fmt(R.val(p))}`).join(" · ")}`;
+};
 
 export function signalMessage(side: "h" | "s", r: Reading, cfg: AlertCfg): PushMessage {
   const [rich, cheap] = side === "h" ? [cfg.coinH, cfg.coinS] : [cfg.coinS, cfg.coinH];
   const who = nameOf(rich) + iGa(nameOf(rich));
-  const extreme = Math.max(...r.pts.map((x) => Math.abs(x.p.z))) >= cfg.S;
+  const R = ruleOf(cfg);
+  const extreme = Math.max(...r.pts.map((x) => Math.abs(R.val(x.p)))) >= R.S;
   const p = r.pts[0].p;
   return {
     title: `${who} ${nameOf(cheap)} 대비 ${extreme ? "비정상적으로" : "평소보다"} 비쌈 · ${ruleName(cfg.ivs)}`,
-    body: `${scoreText(r)} (기준 ±${cfg.E}) · ${extreme ? `손절 기준 ±${cfg.S}도 넘음` : `${tk(rich)} 숏 · ${tk(cheap)} 롱`}\n${nameOf(cfg.coinS)} ${usd(p.s)} · ${nameOf(cfg.coinH)} ${usd(p.h)}`,
+    body: `${scoreText(r, cfg)} (기준 ${R.th(R.E)}) · ${extreme ? `손절 기준 ${R.th(R.S)}도 넘음` : `${tk(rich)} 숏 · ${tk(cheap)} 롱`}\n${nameOf(cfg.coinS)} ${usd(p.s)} · ${nameOf(cfg.coinH)} ${usd(p.h)}`,
     tag: `gap-signal-${pairKey(cfg)}`, // 쌍마다 따로 쌓이게
     url: openUrl(cfg),
   };
 }
 
 export function testMessage(r: Reading | null, cfg: AlertCfg): PushMessage {
-  const rule = cfg.ivs.length === 1 ? `${ruleName(cfg.ivs)} 갭 점수가 ±${cfg.E}를 넘으면` : `${cfg.ivs.map((v) => IV_NAME[v]).join("·")}봉이 모두 같은 쪽으로 ±${cfg.E}를 넘으면`;
+  const R = ruleOf(cfg);
+  const what = cfg.unit === "pct" ? "가격 차이(평소 대비)가" : "갭 점수가";
+  const rule = cfg.ivs.length === 1 ? `${ruleName(cfg.ivs)} ${what} ${R.th(R.E)}를 넘으면` : `${cfg.ivs.map((v) => IV_NAME[v]).join("·")}봉 ${what} 모두 같은 쪽으로 ${R.th(R.E)}를 넘으면`;
   return {
     title: `${nameOf(cfg.coinS)}·${nameOf(cfg.coinH)} 갭 알림이 켜져 있어요`,
-    body: r ? `지금 ${scoreText(r)}. ${rule} 이렇게 알려 드려요.` : `지금 시세를 받지 못했지만 알림 경로는 정상입니다. ${rule} 알려 드려요.`,
+    body: r ? `지금 ${scoreText(r, cfg)}. ${rule} 이렇게 알려 드려요.` : `지금 시세를 받지 못했지만 알림 경로는 정상입니다. ${rule} 알려 드려요.`,
     tag: `gap-test-${pairKey(cfg)}`,
     url: openUrl(cfg),
   };
@@ -157,7 +182,7 @@ export async function subscribe(db: D1Database, sub: unknown, cfgIn: unknown): P
   } else if (!known && mine.length >= MAX_PAIRS) return `한 기기에서 알림은 ${MAX_PAIRS}쌍까지 켤 수 있습니다.`;
   // 알릴 간격이나 알림 기준을 바꾸면 '이미 알린 쪽' 기록을 지워, 지금 새 조건에 맞으면 다음 확인 때 바로 알립니다.
   const old = known && parseCfg(JSON.parse(known.cfg));
-  const keepSide = old && old.ivs.join() === cfg.ivs.join() && old.E === cfg.E ? 1 : 0;
+  const keepSide = old && old.ivs.join() === cfg.ivs.join() && old.unit === cfg.unit && ruleOf(old).E === ruleOf(cfg).E ? 1 : 0;
   await db.batch([
     db
       .prepare(
@@ -219,7 +244,8 @@ export async function checkGapAlerts(db: D1Database) {
     if (!cfg) continue;
     const r = await reading(cfg, point);
     if (!r) continue;
-    const next = nextAlert(row.side, r.z, cfg.E, cfg.X);
+    const R = ruleOf(cfg);
+    const next = nextAlert(row.side, r.z, R.E, R.X, R.gap);
     if (next.alert) {
       const result = await sendPush(db, row, signalMessage(next.alert, r, cfg));
       if (result === "gone") {

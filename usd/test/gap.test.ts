@@ -14,6 +14,7 @@ test("갭 점수는 화면과 같이 마지막 W개 log(하이닉스/삼성)의 
   const sd = Math.sqrt(lr.reduce((a, v) => a + (v - m) ** 2, 0) / (W - 1));
   const p = latestGapZ(sam, hyn, W)!;
   assert.ok(Math.abs(p.z - (lr[W - 1] - m) / sd) < 1e-12);
+  assert.ok(Math.abs(p.p - (lr[W - 1] - m) * 100) < 1e-12); // 평소 대비 가격 차이(%)
   assert.equal(p.t, 5 * H);
   assert.deepEqual([p.s, p.h], [100, 520]);
 });
@@ -76,4 +77,11 @@ test("동시 알림: 고른 간격이 모두 같은 쪽으로 함께 넘을 때�
   assert.equal(run(2.0, 2.4), "h");
   assert.equal(run(-2.5, 2.4), null); // 방향이 다르면 알리지 않음
   assert.equal(run(-2.5, -2.0), "s");
+});
+
+test("가격 차이 % 알림: 재알림 간격을 단위에 맞게(gap)", () => {
+  // 알림 기준 1.5%, 재알림 1.4%면 1/4(0.375%) 간격을 둬 1.125% 안으로 돌아와야 다시 알림
+  assert.deepEqual(nextAlert("h", 1.2, 1.5, 1.4, 1.5 / 4), { side: "h", alert: null });
+  assert.deepEqual(nextAlert("h", 1.1, 1.5, 1.4, 1.5 / 4), { side: null, alert: null });
+  assert.deepEqual(nextAlert(null, 1.5, 1.5, 0.3, 1.5 / 4), { side: "h", alert: "h" });
 });
