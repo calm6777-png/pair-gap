@@ -264,6 +264,9 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
         <div class="seg" role="group" aria-label="차트 모양" id="tySeg">
           <button type="button" data-ty="candle">캔들</button><button type="button" data-ty="line">선</button>
         </div>
+        <div class="seg" role="group" aria-label="0% 기준" id="zeSeg">
+          <button type="button" data-ze="now">0% = 지금 평소선</button><button type="button" data-ze="start">0% = 화면 시작</button>
+        </div>
       </span>
       <span class="zbtns">
         <button type="button" class="zb" id="zOut" aria-label="축소(더 넓게 보기)" title="축소">−</button>
@@ -273,7 +276,7 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
       <span class="vinfo" id="vinfo"></span>
     </div>
     <details class="more" data-k="how" style="margin-top:6px"><summary>차트 보는 법</summary><div class="in">
-      <p class="how" style="margin:0"><b>가격 차이 %</b>(기본)는 두 종목 가격비율을 그대로 그립니다. 0%는 지금의 평소선(최근 캔들 평균, 점선)이고, 선이 1% 오르면 ▶ 종목이 ◀ 종목보다 1% 더 오른 것이라 같은 금액 페어 손익도 다리당 금액의 1%만큼 움직여요. 색 띠가 시작되는 경계가 진입 기준입니다. 기준 단위가 %면 띠가 평소선에서 늘 같은 거리(±진입%)에 있고, 갭 점수면 시장이 조용할 때 띠가 좁아져서 가격 차이는 그대로여도 신호가 가까워져요. <b>갭 점수</b>로 바꾸면 예전처럼 점수로 봅니다. ‘내 포지션 손익’에 진입가를 넣으면 굵은 점선으로 진입한 높이가 보여요.</p>
+      <p class="how" style="margin:0"><b>가격 차이 %</b>(기본)는 두 종목 가격비율을 그대로 그립니다. 점선은 그때그때의 평소선(최근 캔들 평균)이라 추세가 있으면 같이 따라 움직여요. 0%는 ‘0% = 지금 평소선’이면 오른쪽 끝의 평소선, ‘0% = 화면 시작’이면 화면 첫 캔들이라 그 뒤로 갭이 몇 % 움직였는지 바로 읽혀요. 선이 1% 오르면 ▶ 종목이 ◀ 종목보다 1% 더 오른 것이라 같은 금액 페어 손익도 다리당 금액의 1%만큼 움직여요. 색 띠가 시작되는 경계가 진입 기준입니다. 기준 단위가 %면 띠가 평소선에서 늘 같은 거리(±진입%)에 있고, 갭 점수면 시장이 조용할 때 띠가 좁아져서 가격 차이는 그대로여도 신호가 가까워져요. <b>갭 점수</b>로 바꾸면 예전처럼 점수로 봅니다. ‘내 포지션 손익’에 진입가를 넣으면 굵은 점선으로 진입한 높이가 보여요.</p>
       <p class="how" style="margin:0">두 손가락으로 벌리면 확대, 옆으로 끌면 지난 구간이 보입니다(PC는 마우스 휠·끌기, 더블클릭하면 처음 보기). 차트를 누르면 그 시점 값이 위에 나옵니다. 위쪽 색 구역은 ‘<span class="nmH">하이닉스</span> 비쌈’, 아래쪽 색 구역은 ‘<span class="nmS">삼성</span> 비쌈’ 구간이고 보라색 번호는 뉴스예요. <span class="nmH">하이닉스</span> 색 캔들은 그 사이 <span class="nmH">하이닉스</span> 쪽이 더 오른 것(갭 점수 상승), <span class="nmS">삼성</span> 색 캔들은 <span class="nmS">삼성</span> 쪽이 더 오른 것입니다. 꼬리(고가·저가)는 두 종목이 같은 때 고점·저점을 찍었다고 보고 추정한 값입니다.</p>
     </div></details>
 
@@ -516,7 +519,8 @@ function gapCandle(st,i){
 }
 // 가격 차이 % 보기: 보이는 구간 오른쪽 끝의 평소선(이동평균)을 0%로 놓고, 실제 가격비율이 그보다 몇 % 높은지 그립니다.
 // 기준이 화면 전체에 하나라서 같은 가격 차이는 언제나 같은 높이로 보이고, 진입 기준(평균 ± E·표준편차)은 띠로 넓어졌다 좁아졌다 합니다.
-function pctBase(st,a,b){if(st.mu[b]!=null)return st.mu[b];let m=0;for(let i=a;i<=b;i++)m+=st.lr[i];return m/(b-a+1)}
+// zero가 'start'면 0%를 화면 첫 캔들의 비율로 둡니다(그 뒤로 갭이 몇 % 움직였나를 바로 읽는 보기).
+function pctBase(st,a,b){if(zero==='start')return st.lr[a];if(st.mu[b]!=null)return st.mu[b];let m=0;for(let i=a;i<=b;i++)m+=st.lr[i];return m/(b-a+1)}
 function pctCandle(st,i,base){const r=rows[i],f=(h,s)=>(Math.log(h/s)-base)*100,o=f(r.H.o,r.S.o),c=(st.lr[i]-base)*100,p=f(r.H.h,r.S.h),q=f(r.H.l,r.S.l);return {o,c,hi:Math.max(o,c,p,q),lo:Math.min(o,c,p,q)}}
 const fmtP=(v,d=2)=>(v>0?'+':'')+v.toFixed(d)+'%';
 const money=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toLocaleString('en-US',{maximumFractionDigits:0});
@@ -571,13 +575,15 @@ function drawMain(st,a,b,rx){
   const band=k=>i=>st.mu[i]==null?null:(st.mu[i]-base)*100+k*(unit==='pct'?TE:TE*st.sd[i]*100),up=band(1),dn=band(-1),mid=band(0);
   const cs=candle?Array.from({length:N},(_,j)=>pc?pctCandle(st,a+j,base):gapCandle(st,a+j)):null;
   const zs=[];for(let i=a;i<=b;i++){if(candle){const k=cs[i-a];if(k)zs.push(k.hi,k.lo)}else if(val(i)!=null)zs.push(val(i));if(pc&&up(i)!=null)zs.push(up(i),dn(i))}
-  const pos=pc?posOf():null,posY=pos?(Math.log(pos.hi0/pos.lo0)-base)*100:null;if(posY!=null)zs.push(posY);
+  // 진입 높이는 세로 범위를 넓히지 않습니다(진입이 오래전이면 차트가 납작해지므로). 화면 밖이면 위·아래 끝에 화살표로 표시합니다.
+  const pos=pc?posOf():null,posY=pos?(Math.log(pos.hi0/pos.lo0)-base)*100:null;
   let lo,hi;
   if(pc){lo=Math.min(...zs);hi=Math.max(...zs);const pad=(hi-lo)*.08||.25;lo-=pad;hi+=pad}
   else{lo=Math.floor(Math.min(-E-1,...zs)*2)/2;hi=Math.ceil(Math.max(E+1,...zs)*2)/2}
   // 캔들마다 같은 폭의 칸을 주고 그 가운데에 찍습니다(양 끝 캔들 몸통이 잘리지 않게).
   const x=i=>L+(i-a+.5)*PW/N,y=v=>T+(1-(v-lo)/(hi-lo))*(H-T-B),cy=v=>Math.max(T,Math.min(H-B,y(v))).toFixed(1);
   const inView=i=>i>=a&&i<=b;
+  let meanTag='';
   let s=`<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="${pc?'가격 차이':'갭 점수'} 추이와 뉴스">`;
   if(pc){
     // 진입 기준 밖(띠 위·아래)을 색으로 칠하고, 평소선(이동평균)은 점선으로 그립니다.
@@ -587,14 +593,22 @@ function drawMain(st,a,b,rx){
       s+=`<path d="M${L},${T}${edge(up)}L${Wd-R},${T}Z" fill="var(--hynzone)"/><path d="M${L},${H-B}${edge(dn)}L${Wd-R},${H-B}Z" fill="var(--samzone)"/>`;
       const ln=f=>'M'+ix.map(i=>`${x(i).toFixed(1)},${cy(f(i))}`).join('L');
       s+=`<path d="${ln(up)}" fill="none" stroke="var(--hyn)" stroke-width="1" opacity=".55"/><path d="${ln(dn)}" fill="none" stroke="var(--sam)" stroke-width="1" opacity=".55"/><path d="${ln(mid)}" fill="none" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
+      // 점선 이름표: 화면 가운데쯤(왼쪽 구역 이름·오른쪽 지금 값 꼬리표와 겹치지 않게)
+      const mi=ix[Math.floor(ix.length*.55)];
+      meanTag=`<text class="zl halo" x="${x(mi).toFixed(1)}" y="${cy(mid(mi))-7}" text-anchor="middle">평소선 · 최근 ${spanTxt(st.W*IV[iv])} 평균</text>`;
     }
   }else if(zZones)s+=`<rect x="${L}" y="${T}" width="${Wd-L-R}" height="${y(E)-T}" fill="var(--hynzone)"/><rect x="${L}" y="${y(-E)}" width="${Wd-L-R}" height="${H-B-y(-E)}" fill="var(--samzone)"/>`;
   const tk=ticks(lo,hi,4),dp=pc?Math.max(0,Math.min(3,-Math.floor(Math.log10((tk[1]-tk[0])||1)+1e-9))):0;
   tk.forEach(t=>{s+=`<line x1="${L}" x2="${Wd-R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(t)+4}" text-anchor="end">${pc?fmtP(t,dp):(t>0?'+':'')+t}</text>`});
+  if(pc&&zero==='start'&&lo<0&&hi>0)s+=`<line x1="${L}" x2="${Wd-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-width="1.25"/><text class="zl halo" x="${L+6}" y="${y(0)+16}">화면 시작 = 0%</text>`;
+  s+=meanTag;
   s+=`<text class="zl halo" x="${L+6}" y="${T+15}">${NM.h} 비쌈</text><text class="zl halo" x="${L+6}" y="${H-B-6}">${NM.s} 비쌈</text>`;
   if(!pc)s+=`<line x1="${L}" x2="${Wd-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--muted)" stroke-dasharray="3 3"/>`;
-  if(posY!=null){const r=rows[n-1],pl=posPnl(pos,r.s,r.h),Y=cy(posY);
-    s+=`<line x1="${L}" x2="${Wd-R}" y1="${Y}" y2="${Y}" stroke="var(--fg)" stroke-width="1.5" stroke-dasharray="7 4"/><text class="zl halo" x="${Wd-R-4}" y="${Y-6}" text-anchor="end" style="fill:var(--fg)">진입 · 지금 ${money(pl)}</text>`}
+  if(posY!=null){const r=rows[n-1],pl=posPnl(pos,r.s,r.h);
+    if(posY>=lo&&posY<=hi){const Y=cy(posY);
+      s+=`<line x1="${L}" x2="${Wd-R}" y1="${Y}" y2="${Y}" stroke="var(--fg)" stroke-width="1.5" stroke-dasharray="7 4"/><text class="zl halo" x="${Wd-R-4}" y="${Y-6}" text-anchor="end" style="fill:var(--fg)">진입 · 지금 ${money(pl)}</text>`;
+    }else{const up=posY>hi,Y=up?T+15:H-B-6;
+      s+=`<text class="zl halo" x="${Wd-R-4}" y="${Y}" text-anchor="end" style="fill:var(--fg)">진입 ${up?'▲':'▼'} ${fmtP(posY,1)} · 지금 ${money(pl)}</text>`}}
   [a,a+Math.floor((N-1)/2),b].forEach((i,j)=>{s+=`<text x="${x(i)}" y="${H-6}" text-anchor="${['start','middle','end'][j]}">${kst(rows[i].t)}</text>`});
   const sr=rx.find(r=>r.id===sel);
   if(sr&&!sr.out){const last=sr.steps.length?Math.min(n-1,idxAtOrBefore(sr.t+[15*60e3,3600e3,4*3600e3,24*3600e3].filter(d=>d>=IV[iv]).at(-1))):sr.e;
@@ -633,7 +647,7 @@ function drawHover(){
   if(pc){
     // 차트 높이(지금 평소선 대비)와, 그 시점의 평소선 대비·갭 점수를 함께 보여 줍니다.
     const then=st.mu[i]==null?'':` · 그때 평소 대비 <span class="num">${fmtP((st.lr[i]-st.mu[i])*100)}</span>`;
-    gTxt=candle?`<span>${ohlc(pctCandle(st,i,base),v=>fmtP(v))}</span><span>갭 점수 ${zNum}${then}</span>`:`<span>차트 <span class="num">${fmtP(val(i))}</span>${then} · 갭 점수 ${zNum}</span>`;
+    gTxt=candle?`<span>${ohlc(pctCandle(st,i,base),v=>fmtP(v))}</span><span>갭 점수 ${zNum}${then}</span>`:`<span>${zero==='start'?'화면 시작 대비':'지금 평소선 대비'} <span class="num">${fmtP(val(i))}</span>${then} · 갭 점수 ${zNum}</span>`;
   }else{const k=candle?gapCandle(st,i):null;gTxt=`<span>갭 점수 ${k?ohlc(k,sg):zNum}</span>`}
   $('readout').innerHTML=`<span class="num">${kst(r.t)}</span>${gTxt}<span>${NM.s} <span class="num">${usd(r.s)}</span></span><span>${NM.h} <span class="num">${usd(r.h)}</span></span>`;
 }
@@ -647,7 +661,10 @@ let chartType=store.get('hlgap.type')==='line'?'line':'candle';
 function setType(v){chartType=v;store.set('hlgap.type',v);[...$('tySeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.ty===v))}
 // 세로축: 'pct' 가격 차이 %(기본), 'z' 갭 점수
 let scale=store.get('hlgap.scale')==='z'?'z':'pct';
-function setScale(v){scale=v;store.set('hlgap.scale',v);[...$('scSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.sc===v))}
+function setScale(v){scale=v;store.set('hlgap.scale',v);[...$('scSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.sc===v));$('zeSeg').hidden=v!=='pct'}
+// 가격 차이 % 보기의 0% 기준: 'now' 지금 평소선(기본), 'start' 화면 첫 캔들
+let zero=store.get('hlgap.zero')==='start'?'start':'now';
+function setZero(v){zero=v;store.set('hlgap.zero',v);[...$('zeSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.ze===v))}
 function loadSpan(){view={span:+store.get('hlgap.span.'+iv)||0,end:0,rightT:null}}
 function saveSpan(){store.set('hlgap.span.'+iv,String(view.span||0))}
 function viewRange(from,n){
@@ -712,6 +729,7 @@ function idxAt(clientX){const {a,b}=main;return Math.min(b,a+Math.floor(fracAt(c
   $('zReset').addEventListener('click',()=>{view={span:0,end:0,rightT:null};saveSpan();drawChart();drawHover()});
   $('tySeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.ty===chartType)return;setType(b.dataset.ty);drawChart();drawHover()});
   $('scSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.sc===scale)return;setScale(b.dataset.sc);drawChart();drawHover()});
+  $('zeSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.ze===zero)return;setZero(b.dataset.ze);drawChart();drawHover()});
 })();
 
 /* ---------- 내 포지션 손익 ---------- */
@@ -991,7 +1009,7 @@ let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(rend
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(!ws||ws.readyState>1))loadHistory()});
 // 접고 편 상태를 기기에 기억합니다.
 document.querySelectorAll('details[data-k]').forEach(d=>{const k='hlgap.open.'+d.dataset.k,v=store.get(k);if(v!=null)d.open=v==='1';d.addEventListener('toggle',()=>store.set(k,d.open?'1':'0'))});
-setIv(iv);setType(chartType);setScale(scale);setUnit(unit);showPos();loadHistory();
+setIv(iv);setType(chartType);setScale(scale);setZero(zero);setUnit(unit);showPos();loadHistory();
 })();
 </script>
 </body>
