@@ -221,7 +221,7 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
     </div>
     <p class="wsay" id="wSay">시세를 불러오는 중…</p>
     <details class="more" data-k="who"><summary>설명</summary><div class="in">
-      <p class="hint">숫자는 앞 종목이 뒤 종목보다 평소에 비해 얼마나 비싼지(갭 점수)입니다. 한 종목이 나머지 둘과 모두 ±1 넘게 같은 쪽으로 벌어졌으면 그 종목이 튄 것으로 봅니다. 칸을 누르면 그 쌍으로 바뀝니다. 마이크론은 주로 미국장에, 삼성·하이닉스는 한국장에 움직여서, 한쪽 장만 열린 시간에 벌어진 차이는 다른 장이 열리면 바뀔 수 있어요.</p>
+      <p class="hint">숫자는 앞 종목이 뒤 종목보다 평소(최근 캔들 평균)에 비해 몇 % 비싼지입니다. 갭 점수는 주말처럼 가격이 거의 안 움직일 때 작은 차이도 크게 부풀리므로 여기서는 %로 봅니다. 한 종목이 나머지 둘과 모두 같은 쪽으로 진입 기준 %의 절반 넘게 벌어졌으면 그 종목이 튄 것으로 봅니다. 칸을 누르면 그 쌍으로 바뀝니다. 마이크론은 주로 미국장에, 삼성·하이닉스는 한국장에 움직여서, 한쪽 장만 열린 시간에 벌어진 차이는 다른 장이 열리면 바뀔 수 있어요.</p>
     </div></details>
   </section>
 
@@ -833,13 +833,14 @@ function drawSess(){
     ?`지금은 ${ses}입니다. 마이크론은 미국장(${usHoursKst()}), ${other.name}${other.ga==='가'?'는':'은'} 한국장(09:00~15:30)에 주로 움직여요. 한쪽 장만 열린 시간에 벌어진 갭은 다른 장이 열리면 바뀔 수 있어요.`
     :`지금은 ${ses}입니다. 두 종목 모두 한국장(09:00~15:30)에 주로 움직이고, 그 밖의 시간 가격은 선물 거래로만 정해집니다.`;
 }
-// 누가 튀었나: 세 쌍(하닉/삼성, 하닉/마이크론, 삼성/마이크론) 갭 점수를 같은 간격·기준 길이로 나란히 보고,
-// 한 종목이 나머지 둘과 모두 같은 쪽으로 ±1 넘게 벌어졌으면 그 종목이 튄 것으로 봅니다. 고른 쌍의 값은 위 갭 점수와 같습니다.
+// 누가 튀었나: 세 쌍(하닉/삼성, 하닉/마이크론, 삼성/마이크론)의 평소 대비 가격 차이(%)를 같은 간격·기준 길이로 나란히 보고,
+// 한 종목이 나머지 둘과 모두 같은 쪽으로 ±K% 넘게 벌어졌으면 그 종목이 튄 것으로 봅니다. 고른 쌍의 값은 위 '평소 대비'와 같습니다.
+// 갭 점수(표준편차로 나눈 값)는 주말처럼 가격이 거의 안 움직이면 작은 차이도 크게 부풀려서 %로 봅니다. K는 진입 기준 %의 절반.
 function drawWho(){
-  const sg=v=>v==null?'–':(v>0?'+':'')+v.toFixed(2),K=1,W=Math.max(20,Math.min(1000,parseInt($('win').value)||96));
-  $('wIv').textContent=`${iv} 캔들 · 최근 ${W}개와 비교`;
+  const sg=v=>v==null?'–':fmtP(v),K=Math.max(.1,(parseFloat($('entryP').value)||1.5)/2),W=Math.max(20,Math.min(1000,parseInt($('win').value)||96));
+  $('wIv').textContent=`${iv} 캔들 · 최근 ${W}개 평균 대비 %`;
   const zp=(lo,hi)=>{const A=cand[lo],B=cand[hi],ts=[...A.keys()].filter(t=>B.has(t)).sort((a,b)=>a-b).slice(-W);if(ts.length<W)return null;
-    const lr=ts.map(t=>Math.log(B.get(t).c/A.get(t).c));let m=0,v=0;for(const x of lr)m+=x;m/=W;for(const x of lr)v+=(x-m)**2;v=Math.sqrt(v/(W-1));return v>0?(lr[W-1]-m)/v:0};
+    const lr=ts.map(t=>Math.log(B.get(t).c/A.get(t).c));let m=0;for(const x of lr)m+=x;m/=W;return (lr[W-1]-m)*100};
   const hs=zp('S','H'),hm=zp('M','H'),sm=zp('M','S');
   [['wHS',hs],['wHM',hm],['wSM',sm]].forEach(([id,v])=>{$(id).textContent=sg(v);$(id).classList.toggle('on',v!=null&&Math.abs(v)>=K)});
   if(hs==null||hm==null||sm==null){$('wSay').textContent=[...Object.values(cand)].some(m=>!m.size)?'세 종목 시세를 불러오는 중…':`세 종목의 시각이 겹치는 캔들이 ${W}개보다 적어요.`;return}
