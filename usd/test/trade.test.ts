@@ -2,14 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_CFG, closePnl, decide, openPos, parseTradeCfg, type Mark, type Pos } from "../src/lib/trade.ts";
 
-const cfg = { ...DEFAULT_CFG, E: 1.5, X: 0.3, S: 4, N: 10000, slip: 0, cooldownMin: 15 };
+const cfg = { ...DEFAULT_CFG, E: 1.5, X: 0.3, N: 10000, slip: 0, cooldownMin: 15 };
 const m = (v: number, lo = 80, hi = 560): Mark => ({ t: 0, v, lo, hi });
 const noFee = () => 0;
 
-test("가장 많이 벌어진 쌍에 들어감(손절 기준 이상 벌어진 쌍은 건너뜀)", () => {
+test("가장 많이 벌어진 쌍에 들어감(손절 기준 없음: 많이 벌어져도 들어감)", () => {
   const d = decide(cfg, null, { sh: m(1.6), hm: m(-2.2), sm: m(4.5) }, 0, null);
-  assert.equal(d.action, "enter");
-  if (d.action === "enter") assert.deepEqual([d.pair, d.dir], ["hm", "sh"]); // -2.2%: lo가 비쌈 → lo 숏·hi 롱
+  assert.ok(d.action === "enter" && d.pair === "sm" && d.dir === "hs");
+  const d2 = decide(cfg, null, { sh: m(1.6), hm: m(-2.2) }, 0, null);
+  assert.ok(d2.action === "enter" && d2.pair === "hm" && d2.dir === "sh"); // -2.2%: lo가 비쌈 → lo 숏·hi 롱
 });
 
 test("기준 안이면 대기, 재진입 대기 중이면 대기, 막힌 쌍은 건너뜀", () => {
@@ -21,17 +22,17 @@ test("기준 안이면 대기, 재진입 대기 중이면 대기, 막힌 쌍은 
   assert.equal(decide({ ...cfg, mode: "off" }, null, { sh: m(3) }, 0, null).action, "hold");
 });
 
-test("청산·손절은 내 포지션 방향 기준", () => {
+test("들고 있으면 자동 청산·손절 없이, 평소로 돌아왔을 때 한 번만 알림", () => {
   const hs: Pos = { pair: "sh", dir: "hs", N: 10000, t: 0, v: 2, lo: 80, hi: 560, fee: 0 };
   assert.equal(decide(cfg, hs, { sh: m(1) }, 0, null).action, "hold");
-  assert.deepEqual(decide(cfg, hs, { sh: m(0.3) }, 0, null), { action: "exit", reason: "target", mark: m(0.3) });
-  assert.deepEqual(decide(cfg, hs, { sh: m(4.1) }, 0, null), { action: "exit", reason: "stop", mark: m(4.1) });
+  assert.equal(decide(cfg, hs, { sh: m(9) }, 0, null).action, "hold"); // 크게 더 벌어져도 손절하지 않음
+  assert.equal(decide(cfg, hs, { sh: m(1), hm: m(5) }, 0, null).action, "hold"); // 다른 쌍에 새로 들어가지 않음
+  assert.deepEqual(decide(cfg, hs, { sh: m(0.3) }, 0, null), { action: "alert", mark: m(0.3) });
+  assert.equal(decide(cfg, { ...hs, alerted: true }, { sh: m(0.1) }, 0, null).action, "hold"); // 이미 알림
   const sh: Pos = { ...hs, dir: "sh", v: -2 };
-  assert.equal(decide(cfg, sh, { sh: m(-0.2) }, 0, null).action, "exit");
-  assert.equal(decide(cfg, sh, { sh: m(0.5) }, 0, null).action, "exit"); // 반대쪽으로 넘어가도 청산 안쪽
-  assert.equal(decide(cfg, sh, { sh: m(-4) }, 0, null).action, "exit"); // 손절
-  // 꺼져 있어도 들고 있는 포지션은 규칙대로 청산
-  assert.equal(decide({ ...cfg, mode: "off" }, hs, { sh: m(0.1) }, 0, null).action, "exit");
+  assert.equal(decide(cfg, sh, { sh: m(-0.2) }, 0, null).action, "alert");
+  assert.equal(decide(cfg, sh, { sh: m(0.5) }, 0, null).action, "alert"); // 반대쪽으로 넘어가도 알림
+  assert.equal(decide(cfg, sh, { sh: m(-6) }, 0, null).action, "hold");
 });
 
 test("손익: 하이닉스 숏·삼성 롱에서 하이닉스만 1% 내리면 다리당 금액의 1%", () => {
@@ -57,10 +58,10 @@ test("수수료와 슬리피지가 손익에서 빠짐", () => {
 
 test("설정 값 범위", () => {
   assert.deepEqual(parseTradeCfg(null), DEFAULT_CFG);
-  const c = parseTradeCfg({ mode: "live", pairs: ["sh", "zz"], E: 2, X: 5, S: 1, iv: "1d", N: -5 });
+  const c = parseTradeCfg({ mode: "live", pairs: ["sh", "zz"], E: 2, X: 5, iv: "1d", N: -5 });
   assert.equal(c.mode, "paper"); // 실제 주문은 아직 없음
   assert.deepEqual(c.pairs, ["sh"]);
   assert.equal(c.iv, "15m");
-  assert.ok(c.X < c.E && c.S > c.E);
+  assert.ok(c.X < c.E);
   assert.equal(c.N, DEFAULT_CFG.N);
 });

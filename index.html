@@ -264,7 +264,7 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
     </div></details>
   </section>
 
-  <!-- 자동매매(모의): 알림 서버가 1분마다 세 쌍을 확인해 가장 많이 벌어진 쌍에 모의 진입·청산합니다. 비밀번호(TRADE_TOKEN)가 있어야 보입니다. -->
+  <!-- 자동매매(모의): 알림 서버가 1분마다 세 쌍을 확인해 가장 많이 벌어진 쌍에 모의 진입합니다(청산·손절은 직접). 비밀번호(TRADE_TOKEN)가 있어야 보입니다. -->
   <details class="fold trade" data-k="auto">
     <summary><span>자동매매 <span class="ttag">모의</span> <span class="tsum" id="tSum"></span></span></summary>
     <div class="in">
@@ -298,8 +298,7 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
             <label class="f">신호 캔들 간격<select id="tIv"><option value="5m">5분</option><option value="15m">15분</option><option value="1h">1시간</option><option value="4h">4시간</option></select></label>
             <label class="f">평소 기준 길이 (캔들 수)<input type="number" id="tW" min="20" max="1000" step="10"></label>
             <label class="f">진입: 평소 대비 ±%<input type="number" id="tEi" min="0.1" max="20" step="0.1"></label>
-            <label class="f">청산: ±% 안으로 돌아오면<input type="number" id="tX" min="0" max="10" step="0.1"></label>
-            <label class="f">손절: ±% 넘게 더 벌어지면<input type="number" id="tS" min="0.2" max="50" step="0.1"></label>
+            <label class="f">청산 알림: ±% 안으로 돌아오면<input type="number" id="tX" min="0" max="10" step="0.1"></label>
             <label class="f">청산 뒤 재진입 대기 (분)<input type="number" id="tCool" min="0" max="1440" step="1"></label>
             <label class="f">수수료: 그로스 모드 (% / 다리)<input type="number" id="tFg" min="0" max="1" step="0.001"></label>
             <label class="f">수수료: 일반 (% / 다리)<input type="number" id="tFn" min="0" max="1" step="0.001"></label>
@@ -310,7 +309,7 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
             <label class="chk"><input type="checkbox" value="sh"> 삼성·하이닉스</label><label class="chk"><input type="checkbox" value="hm"> 하이닉스·마이크론</label><label class="chk"><input type="checkbox" value="sm"> 삼성·마이크론</label>
           </div>
           <label class="chk"><input type="checkbox" id="tPause"> 그로스 모드가 꺼진 종목이 낀 쌍은 새로 진입하지 않기</label>
-          <p class="hint">시간 제한(야간·주말)과 하루 최대 손실 제한은 없어요. 주문은 시장가 기준으로 계산하고, 모의 체결가는 그 순간 마지막 가격에 슬리피지를 더한 값입니다.</p>
+          <p class="hint">진입만 자동이고, 청산·손절은 직접 해요(모의에서는 ‘지금 청산’). 들고 있는 쌍이 청산 알림 기준 안으로 돌아오면 한 번 알려 드려요. 포지션이 있는 동안에는 새로 진입하지 않아요. 시간 제한(야간·주말)과 하루 최대 손실 제한은 없어요. 주문은 시장가 기준이고, 모의 체결가는 그 순간 마지막 가격에 슬리피지를 더한 값입니다.</p>
           <button type="button" class="btn primary" id="tSave" style="align-self:flex-start">설정 저장</button>
         </div></details>
         <details class="more" data-k="autolog"><summary>거래 기록</summary><div class="in"><div class="tbl" id="tTrades"></div></div></details>
@@ -1081,10 +1080,11 @@ showAlarmSet();loadSideZ();
 })();
 /* ---------- 자동매매(모의) ----------
    알림 서버(Worker)가 1분마다 세 쌍의 '평소 대비 가격 차이 %'를 보고, 진입 기준을 넘은 쌍 중 가장 많이 벌어진 쌍 하나에 모의 진입합니다.
+   진입만 자동이고 청산·손절은 직접 합니다('지금 청산'). 평소로 돌아오면 서버가 한 번 알립니다.
    이 패널은 서버의 상태를 보여 주고 설정을 바꿉니다. 모든 요청에 비밀번호(서버의 TRADE_TOKEN)가 필요하고, 비밀번호는 이 기기에만 저장합니다. */
 const TP={sh:['SMSN','SKHX','삼성·하이닉스'],hm:['MU','SKHX','하이닉스·마이크론'],sm:['MU','SMSN','삼성·마이크론']};
 const tSide=(pair,dir)=>{const [lo,hi]=TP[pair];return dir==='hs'?`${hi} 숏 · ${lo} 롱`:`${lo} 숏 · ${hi} 롱`};
-const tReason={target:'평소로 돌아옴',stop:'손절',manual:'직접 청산'};
+const tReason={target:'평소로 돌아옴',stop:'손절',manual:'직접 청산'}; // target·stop은 예전(자동 청산) 기록용
 const tTime=t=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).replace(/(\d+)\. (\d+)\. /,'$1.$2 ');
 const tAgo=t=>{const s=Math.max(0,(Date.now()-t)/1000);return s<90?`${Math.round(s)}초 전`:s<5400?`${Math.round(s/60)}분 전`:`${Math.round(s/3600)}시간 전`};
 let tTok=store.get('hlgap.tradeTok')||'',tData=null,tCloseArm=0;
@@ -1111,15 +1111,15 @@ function tDraw(){
   if(o){const v=o.now?o.now.v:null,pl=o.upnl;
     $('tPos').innerHTML=`<div class="tsub">${TP[o.pair][2]} · ${tSide(o.pair,o.dir)} · 다리당 $${o.N.toLocaleString('en-US')}</div>
       <div class="big ${pl==null?'':pl>=0?'pos':'neg'}">${pl==null?'–':money(pl)}</div>
-      <div class="tsub">진입 ${tTime(o.t)} ${fmtP(o.v)} → 지금 ${v==null?'–':fmtP(v)} · 청산 ±${c.X}% 안 · 손절 ±${c.S}% 밖</div>`;
+      <div class="tsub">진입 ${tTime(o.t)} ${fmtP(o.v)} → 지금 ${v==null?'–':fmtP(v)} · 청산·손절은 직접 · ${o.alerted?'평소로 돌아왔다고 알렸어요':`±${c.X}% 안으로 돌아오면 알려 드려요`}</div>`;
     $('tSum').textContent=`${TP[o.pair][2]} ${pl==null?'':money(pl)}`;
   }else{const wait=d.lastExit&&Date.now()-d.lastExit<c.cooldownMin*6e4?` · 재진입 대기 ${Math.ceil((c.cooldownMin*6e4-(Date.now()-d.lastExit))/6e4)}분`:'';
     $('tPos').innerHTML=`<div class="tsub">포지션 없음${wait}</div><div class="tsub">${c.mode==='off'?'꺼져 있어요. ‘모의 매매’를 누르면 시작합니다.':`±${c.E}% 넘게 벌어진 쌍이 생기면 가장 많이 벌어진 쌍에 다리당 $${c.N.toLocaleString('en-US')}로 들어가요.`}</div>`;
     $('tSum').textContent=c.mode==='off'?'꺼짐':'대기 중';}
   // 쌍별 지금 값
   $('tWatch').innerHTML=['sh','hm','sm'].map(p=>{const m=mk&&mk.marks[p],on=c.pairs.includes(p),bl=mk&&mk.blocked&&mk.blocked[p];
-    const a=m?Math.abs(m.v):0,st=!on?'안 봄':!m?'시세 없음':bl?bl:a>=c.S?'손절 범위':a>=c.E?'기준 넘음':'';
-    return `<div class="${on&&m&&a>=c.E&&a<c.S&&!bl?'over':''}">${TP[p][2]}<span class="v">${m?fmtP(m.v):'–'}</span>${st}</div>`}).join('');
+    const a=m?Math.abs(m.v):0,st=!on?'안 봄':!m?'시세 없음':bl?bl:a>=c.E?'기준 넘음':'';
+    return `<div class="${on&&m&&a>=c.E&&!bl?'over':''}">${TP[p][2]}<span class="v">${m?fmtP(m.v):'–'}</span>${st}</div>`}).join('');
   const g=d.growth;$('tGrowth').textContent=g?'그로스 모드(수수료 할인): '+['xyz:SMSN','xyz:SKHX','xyz:MU'].map(k=>`${k.slice(4)} ${g.on[k]===true?'켜짐':g.on[k]===false?'꺼짐':'?'}`).join(' · ')+` · ${tAgo(g.t)} 확인(1시간마다)`:'그로스 모드: 아직 확인 전';
   // 합계
   const s=d.sum||{n:0,pnl:0,fees:0,wins:0};
@@ -1131,7 +1131,7 @@ function tDraw(){
   // 설정 칸(편집 중이 아니면 서버 값으로)
   const se=document.querySelector('details[data-k="autoset"]');
   if(!se.contains(document.activeElement)){
-    $('tN').value=c.N;$('tIv').value=c.iv;$('tW').value=c.W;$('tEi').value=c.E;$('tX').value=c.X;$('tS').value=c.S;$('tCool').value=c.cooldownMin;$('tFg').value=c.feeGrowth;$('tFn').value=c.feeNormal;$('tSl').value=c.slip;$('tPause').checked=c.pauseNoGrowth;
+    $('tN').value=c.N;$('tIv').value=c.iv;$('tW').value=c.W;$('tEi').value=c.E;$('tX').value=c.X;$('tCool').value=c.cooldownMin;$('tFg').value=c.feeGrowth;$('tFn').value=c.feeNormal;$('tSl').value=c.slip;$('tPause').checked=c.pauseNoGrowth;
     [...$('tPairs').querySelectorAll('input')].forEach(i=>i.checked=c.pairs.includes(i.value));
   }
 }
@@ -1145,7 +1145,7 @@ $('tMode').addEventListener('click',ev=>{const b=ev.target.closest('button');if(
   tSaveCfg({mode:b.dataset.m},b.dataset.m==='off'?'껐어요. 들고 있는 포지션은 청산 규칙대로 계속 관리해요.':'모의 매매를 켰어요. 1분마다 확인합니다.')});
 $('tSave').addEventListener('click',()=>{const pairs=[...$('tPairs').querySelectorAll('input:checked')].map(i=>i.value);
   if(!pairs.length)return tMsg('지켜볼 쌍을 하나 이상 골라 주세요.');
-  tSaveCfg({N:+$('tN').value,iv:$('tIv').value,W:+$('tW').value,E:+$('tEi').value,X:+$('tX').value,S:+$('tS').value,cooldownMin:+$('tCool').value,feeGrowth:+$('tFg').value,feeNormal:+$('tFn').value,slip:+$('tSl').value,pauseNoGrowth:$('tPause').checked,pairs},'설정을 저장했어요. 다음 확인(1분 안)부터 적용돼요.')});
+  tSaveCfg({N:+$('tN').value,iv:$('tIv').value,W:+$('tW').value,E:+$('tEi').value,X:+$('tX').value,cooldownMin:+$('tCool').value,feeGrowth:+$('tFg').value,feeNormal:+$('tFn').value,slip:+$('tSl').value,pauseNoGrowth:$('tPause').checked,pairs},'설정을 저장했어요. 다음 확인(1분 안)부터 적용돼요.')});
 // 지금 청산: 한 번 누르면 확인 문구로 바뀌고, 4초 안에 한 번 더 눌러야 실행합니다.
 $('tClose').addEventListener('click',async()=>{const b=$('tClose');
   if(Date.now()-tCloseArm>4000){tCloseArm=Date.now();b.textContent='한 번 더 누르면 청산';setTimeout(()=>{if(Date.now()-tCloseArm>=4000)b.textContent='지금 청산'},4100);return}

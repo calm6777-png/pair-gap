@@ -22,8 +22,7 @@ export interface TradeCfg {
   iv: TradeIv; // 신호를 계산할 캔들 간격
   W: number; // 평소 기준 길이(캔들 수)
   E: number; // 진입: 평소 대비 ±E% 이상 벌어지면
-  X: number; // 청산: ±X% 안으로 돌아오면
-  S: number; // 손절: ±S% 이상 더 벌어지면. 이미 이만큼 벌어진 쌍에는 새로 들어가지 않습니다
+  X: number; // 청산 알림: 들고 있는 쌍이 ±X% 안으로 돌아오면 한 번 알림(청산·손절은 사용자가 직접)
   N: number; // 다리당 금액($). 롱·숏 각각 이 금액
   cooldownMin: number; // 청산 뒤 이만큼(분)은 새로 들어가지 않음
   feeGrowth: number; // 그로스 모드 종목의 다리당 수수료(%)
@@ -39,7 +38,6 @@ export const DEFAULT_CFG: TradeCfg = {
   W: 96,
   E: 1.5,
   X: 0.3,
-  S: 4,
   N: 5000,
   cooldownMin: 15,
   feeGrowth: 0.01,
@@ -56,8 +54,7 @@ export function parseTradeCfg(v: unknown): TradeCfg {
   const d = DEFAULT_CFG;
   const pairs = Array.isArray(o.pairs) ? [...new Set(o.pairs.filter(isPairId))] : d.pairs;
   const E = num(o.E, 0.1, 20, d.E);
-  const X = Math.min(num(o.X, 0, 10, d.X), E * 0.9); // 청산 기준은 진입 기준보다 안쪽이어야 함
-  const S = Math.max(num(o.S, 0.2, 50, d.S), E + 0.1); // 손절 기준은 진입 기준보다 바깥이어야 함
+  const X = Math.min(num(o.X, 0, 10, d.X), E * 0.9); // 청산 알림 기준은 진입 기준보다 안쪽이어야 함
   return {
     mode: o.mode === "off" ? "off" : o.mode === "paper" ? "paper" : d.mode,
     pairs: pairs.length ? pairs : d.pairs,
@@ -65,7 +62,6 @@ export function parseTradeCfg(v: unknown): TradeCfg {
     W: Math.round(num(o.W, 20, 1000, d.W)),
     E,
     X,
-    S,
     N: num(o.N, 10, 10_000_000, d.N),
     cooldownMin: num(o.cooldownMin, 0, 1440, d.cooldownMin),
     feeGrowth: num(o.feeGrowth, 0, 1, d.feeGrowth),
@@ -93,17 +89,18 @@ export interface Pos {
   lo: number; // lo 종목 체결가
   hi: number; // hi 종목 체결가
   fee: number; // 진입 때 낸 수수료($)
+  alerted?: boolean; // 청산 알림(±X% 안으로 돌아옴)을 이미 보냈는지
 }
 
 export type Decision =
   | { action: "hold"; why?: string }
   | { action: "enter"; pair: PairId; dir: Dir; mark: Mark }
-  | { action: "exit"; reason: "target" | "stop"; mark: Mark };
+  | { action: "alert"; mark: Mark }; // 들고 있는 쌍이 평소로 돌아옴 → 청산하라고 알림(청산은 직접)
 
 /**
- * 1분마다 한 번 부릅니다. 포지션은 한 번에 하나만 듭니다.
- * - 들고 있으면: 그 쌍이 청산 기준 안으로 돌아오면 청산, 손절 기준을 넘으면 손절.
- * - 없으면: 진입 기준(±E) 이상·손절 기준(±S) 미만으로 벌어진 쌍 중 가장 많이 벌어진 쌍에 들어갑니다.
+ * 1분마다 한 번 부릅니다. 진입만 자동이고, 청산·손절은 사용자가 직접 합니다. 포지션은 한 번에 하나만 듭니다.
+ * - 들고 있으면: 새로 들어가지 않습니다. 그 쌍이 청산 알림 기준(±X) 안으로 돌아오면 한 번 알립니다.
+ * - 없으면: 진입 기준(±E) 이상 벌어진 쌍 중 가장 많이 벌어진 쌍에 들어갑니다.
  *   blocked: 새 진입을 막을 쌍(그로스 모드가 꺼진 종목이 낀 쌍 등)과 이유.
  */
 export function decide(cfg: TradeCfg, pos: Pos | null, marks: Partial<Record<PairId, Mark | null>>, now: number, lastExit: number | null, blocked: Partial<Record<PairId, string>> = {}): Decision {
@@ -111,9 +108,8 @@ export function decide(cfg: TradeCfg, pos: Pos | null, marks: Partial<Record<Pai
     const m = marks[pos.pair];
     if (!m) return { action: "hold", why: "시세 없음" };
     const v = pos.dir === "hs" ? m.v : -m.v; // 내 포지션 쪽으로 벌어진 정도(+면 아직 벌어져 있음)
-    if (v >= cfg.S) return { action: "exit", reason: "stop", mark: m };
-    if (v <= cfg.X) return { action: "exit", reason: "target", mark: m };
-    return { action: "hold" };
+    if (v <= cfg.X && !pos.alerted) return { action: "alert", mark: m };
+    return { action: "hold", why: "포지션 보유 중" };
   }
   if (cfg.mode === "off") return { action: "hold", why: "꺼짐" };
   if (lastExit != null && now - lastExit < cfg.cooldownMin * 60e3) return { action: "hold", why: "재진입 대기" };
@@ -122,7 +118,7 @@ export function decide(cfg: TradeCfg, pos: Pos | null, marks: Partial<Record<Pai
     const m = marks[pair];
     if (!m || blocked[pair]) continue;
     const a = Math.abs(m.v);
-    if (a < cfg.E || a >= cfg.S) continue;
+    if (a < cfg.E) continue;
     if (!best || a > Math.abs(best.m.v)) best = { pair, m };
   }
   if (!best) return { action: "hold" };

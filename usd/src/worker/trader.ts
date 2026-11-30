@@ -1,4 +1,5 @@
 // 갭 자동매매 — 지금은 모의 매매만 합니다(실제 주문 없음). 1분마다 크론에서 돌고, 결과를 D1에 남기고 휴대폰으로 알립니다.
+// 진입만 자동입니다. 청산·손절은 사용자가 직접 하고(모의에서는 패널의 '지금 청산'), 평소로 돌아오면 청산하라고 한 번 알립니다.
 // 규칙은 ../lib/trade.ts에 있습니다. 화면(갭 차트의 '자동매매' 패널)은 /api/trade/* 로 상태를 보고 설정을 바꿉니다.
 // 그로스 모드(HIP-3 수수료 할인)는 한 시간마다 확인해, 바뀌면 알리고 모의 수수료에 반영합니다.
 import { latestGapZ } from "../lib/gap.ts";
@@ -105,8 +106,6 @@ async function closeAndLog(db: D1Database, cfg: TradeCfg, pos: Pos, m: Mark, rea
   return r;
 }
 
-const REASON: Record<string, string> = { target: "평소로 돌아옴", stop: "손절", manual: "직접 청산" };
-
 /** 크론에서 1분마다. 결과 요약을 돌려줍니다(로그용). */
 export async function runTrader(db: D1Database): Promise<string> {
   await ensure(db);
@@ -156,16 +155,18 @@ export async function runTrader(db: D1Database): Promise<string> {
     });
     return `enter ${p.pair} ${p.dir}`;
   }
-  if (d.action === "exit" && pos) {
-    const r = await closeAndLog(db, cfg, pos, d.mark, d.reason, growth);
-    if (!r) return "already closed";
+  if (d.action === "alert" && pos) {
+    // 청산은 직접 합니다. 평소로 돌아왔다고 한 번만 알리고 표시해 둡니다(그 사이 직접 청산했으면 건너뜀).
+    const upd = await db.prepare("UPDATE trade_kv SET value=? WHERE key='pos' AND value=?").bind(JSON.stringify({ ...pos, alerted: true }), JSON.stringify(pos)).run();
+    if (!upd.meta.changes) return "already closed";
+    const now = closePnl(pos, d.mark.lo, d.mark.hi, cfg.slip, feeOf(cfg, growth)).pnl;
     await notifyAll(db, {
-      title: `[모의] 청산(${REASON[d.reason]}) · ${TRADE_PAIRS[pos.pair].label} ${money(r.pnl)}`,
-      body: `${side(pos)} · ${pct(pos.v)} → ${pct(d.mark.v)} · 수수료 $${r.fees.toFixed(2)} 포함`,
+      title: `[모의] 청산할 때예요 · ${TRADE_PAIRS[pos.pair].label} ${pct(d.mark.v)}`,
+      body: `평소 대비 ±${cfg.X}% 안으로 돌아왔어요. 지금 청산하면 ${money(now)} (수수료 포함)\n${side(pos)} · 진입 ${pct(pos.v)}`,
       tag: "trade",
       url: `./?pair=${pos.pair}&iv=${cfg.iv}`,
     });
-    return `exit ${pos.pair} ${d.reason} ${r.pnl.toFixed(2)}`;
+    return `alert ${pos.pair} ${now.toFixed(2)}`;
   }
   return d.action === "hold" ? (d.why ?? "hold") : "hold";
 }
