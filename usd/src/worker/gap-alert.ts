@@ -72,7 +72,7 @@ export function parseCfg(v: unknown): AlertCfg | null {
   return { ...cfg, unit: "pct", Ep, Xp, Sp };
 }
 
-async function candles(name: string, iv: Interval, count: number): Promise<Bar[]> {
+export async function candles(name: string, iv: Interval, count: number): Promise<Bar[]> {
   const end = Date.now();
   const res = await fetch("https://api.hyperliquid.xyz/info", {
     method: "POST",

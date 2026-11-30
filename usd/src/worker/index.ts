@@ -5,9 +5,11 @@ import { fetchCalendar } from "./calendar.ts";
 import { fetchNews } from "./news.ts";
 import { checkGapAlerts, myAlerts, sendTest, subscribe, unsubscribe } from "./gap-alert.ts";
 import { vapidKeys } from "./push.ts";
+import { closeNow, runTrader, saveCfg, setNotify, tradeStatus } from "./trader.ts";
 
 interface Env {
-  DB: D1Database; // 갭 신호 알림 구독(push_meta, gap_alerts)
+  DB: D1Database; // 갭 신호 알림 구독(push_meta, gap_alerts), 자동매매 기록(trade_*)
+  TRADE_TOKEN?: string; // 자동매매 패널 비밀번호. Cloudflare 대시보드의 Secret으로만 넣습니다(저장소에 두지 않음)
 }
 
 const PLANS = {
@@ -84,7 +86,7 @@ function corsHeaders(request: Request): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     Vary: "Origin",
   };
 }
@@ -134,6 +136,40 @@ async function pushRoute(request: Request, url: URL, env: Env): Promise<Response
   return respond(request, JSON.stringify(error ? { error } : { ok: true }), 0, error ? 400 : 200);
 }
 
+// 자동매매 패널: 모든 요청에 비밀번호(Authorization: Bearer <TRADE_TOKEN>)가 있어야 합니다.
+async function tokenOk(request: Request, env: Env) {
+  const want = env.TRADE_TOKEN;
+  const got = (request.headers.get("Authorization") ?? "").replace(/^Bearer /, "");
+  if (!want || want.length < 12 || got.length !== want.length) return false;
+  const enc = new TextEncoder();
+  return crypto.subtle.timingSafeEqual(enc.encode(got), enc.encode(want));
+}
+
+async function tradeRoute(request: Request, url: URL, env: Env): Promise<Response> {
+  const json = (v: unknown, status = 200) => respond(request, JSON.stringify(v), 0, status);
+  if (!env.TRADE_TOKEN || env.TRADE_TOKEN.length < 12)
+    return json({ error: "서버에 자동매매 비밀번호(TRADE_TOKEN, 12자 이상)가 아직 없어요. Cloudflare에서 Secret으로 넣어 주세요.", setup: true }, 503);
+  if (request.method !== "POST" || !fromOurPage(request, url)) return json({ error: "허용되지 않은 요청입니다." }, 403);
+  if (!(await tokenOk(request, env))) return json({ error: "비밀번호가 맞지 않아요." }, 401);
+  const body = (await readBody(request)) ?? {};
+  switch (url.pathname.slice("/api/trade/".length)) {
+    case "status":
+      return json(await tradeStatus(env.DB, body.endpoint));
+    case "cfg":
+      return json({ cfg: await saveCfg(env.DB, body.cfg) });
+    case "close": {
+      const error = await closeNow(env.DB);
+      return json(error ? { error } : { ok: true }, error ? 400 : 200);
+    }
+    case "notify": {
+      const error = await setNotify(env.DB, body.sub, body.on);
+      return json(error ? { error } : { ok: true }, error ? 400 : 200);
+    }
+    default:
+      return json({ error: "없는 경로입니다." }, 404);
+  }
+}
+
 function respond(request: Request, body: string, maxAge: number, status = 200): Response {
   return new Response(body, {
     status,
@@ -153,6 +189,7 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
     try {
       if (url.pathname.startsWith("/api/push/")) return await pushRoute(request, url, env);
+      if (url.pathname.startsWith("/api/trade/")) return await tradeRoute(request, url, env);
       switch (url.pathname) {
         case "/api/market": {
           const plan: Plan = url.searchParams.get("p") === "hist" ? "hist" : "live";
@@ -172,12 +209,17 @@ export default {
     }
   },
 
-  // 5분마다 갭 신호를 확인합니다(wrangler.jsonc의 triggers.crons).
+  // 1분마다 갭 신호를 확인하고(wrangler.jsonc의 triggers.crons), 자동매매(모의)를 한 번 돌립니다.
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(
       checkGapAlerts(env.DB)
         .then((r) => r.sent && console.log("gap alerts sent", r))
         .catch((e) => console.error("gap alerts", e)),
+    );
+    ctx.waitUntil(
+      runTrader(env.DB)
+        .then((r) => r !== "off" && r !== "hold" && console.log("trader", r))
+        .catch((e) => console.error("trader", e)),
     );
   },
 } satisfies ExportedHandler<Env>;

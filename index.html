@@ -144,7 +144,7 @@ svg text.halo{paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-lin
 .addrow{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px;margin-top:10px}
 .addrow .t{grid-column:1/-1}
 input,select,button,textarea{font:inherit;color:var(--fg)}
-input[type=number],input[type=text],input[type=date],input[type=time]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-width:0;width:100%}
+input[type=number],input[type=text],input[type=date],input[type=time],input[type=password],.trade select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-width:0;width:100%}
 .btn{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 14px;cursor:pointer;font-weight:500}
 .btn.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 .btn.pin{background:var(--pin);color:#fff;border-color:var(--pin)}
@@ -161,6 +161,23 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--fg
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .stats .lbl{font-size:12px;color:var(--muted)} .stats .v{font-family:var(--mono);font-size:19px}
 .pos{color:var(--good)} .neg{color:var(--crit)}
+/* 자동매매 패널 */
+.trade .ttag{font-size:11px;font-weight:700;border:1.5px solid var(--warn);color:var(--warn);border-radius:99px;padding:1px 7px;margin-left:4px;vertical-align:1px}
+.trade .tsum{font-size:13px;font-weight:400;color:var(--fg2);margin-left:6px}
+.trade .tcol{display:flex;flex-direction:column;gap:10px;min-width:0}
+.trade .trow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.trade .tsub{font-size:13px;color:var(--fg2)}
+.trade .tlbl{font-size:13px;color:var(--fg2)}
+.trade .tcard{border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px;background:var(--bg)}
+.trade .tcard .big{font-family:var(--mono);font-size:22px;font-variant-numeric:tabular-nums}
+.trade .twatch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.trade .twatch>div{border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:12px;color:var(--fg2);min-width:0}
+.trade .twatch .v{font-family:var(--mono);font-size:15px;color:var(--fg);display:block}
+.trade .twatch .over{border-color:var(--warn)}
+.trade .tstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;font-size:12px;color:var(--muted)}
+.trade .tstats b{display:block;font-family:var(--mono);font-size:16px;font-weight:500;color:var(--fg)}
+.trade .chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--fg2)}
+@media (max-width:420px){.trade .tstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .hint{font-size:13px;color:var(--fg2);margin:0}
 .tbl{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:12px}
 th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -246,6 +263,61 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
       <button type="button" class="btn" id="aTest" style="align-self:flex-start" hidden>테스트 알림 보내기</button>
     </div></details>
   </section>
+
+  <!-- 자동매매(모의): 알림 서버가 1분마다 세 쌍을 확인해 가장 많이 벌어진 쌍에 모의 진입·청산합니다. 비밀번호(TRADE_TOKEN)가 있어야 보입니다. -->
+  <details class="fold trade" data-k="auto">
+    <summary><span>자동매매 <span class="ttag">모의</span> <span class="tsum" id="tSum"></span></span></summary>
+    <div class="in">
+      <div id="tLogin" class="tcol">
+        <p class="hint" id="tLoginMsg">알림 서버에 넣어 둔 자동매매 비밀번호(TRADE_TOKEN)를 입력하면 열려요. 이 기기에만 저장됩니다.</p>
+        <div class="trow" style="justify-content:flex-start">
+          <input type="password" id="tTok" autocomplete="current-password" aria-label="자동매매 비밀번호" placeholder="비밀번호" style="max-width:240px">
+          <button type="button" class="btn primary" id="tTokSave">열기</button>
+        </div>
+      </div>
+      <div id="tMain" class="tcol" hidden>
+        <div class="trow">
+          <div class="seg" role="group" aria-label="자동매매" id="tMode"><button type="button" data-m="off">끄기</button><button type="button" data-m="paper">모의 매매</button></div>
+          <span class="tsub" id="tLast"></span>
+        </div>
+        <div class="tcard" id="tPos"></div>
+        <div class="tcol" style="gap:4px">
+          <div class="tlbl">지켜보는 쌍 · 진입 기준 <span id="tE"></span> · 가장 많이 벌어진 쌍 하나에만 들어가요</div>
+          <div id="tWatch" class="twatch"></div>
+          <div class="tsub" id="tGrowth"></div>
+        </div>
+        <div class="trow" style="justify-content:flex-start">
+          <button type="button" class="btn" id="tClose">지금 청산</button>
+          <button type="button" class="btn" id="tNotify">이 기기로 매매 알림 받기</button>
+        </div>
+        <p class="hint" id="tMsg" hidden></p>
+        <div class="tstats" id="tStats"></div>
+        <details class="more" data-k="autoset"><summary>매매 설정</summary><div class="in">
+          <div class="grid2">
+            <label class="f">다리당 금액 ($)<input type="number" id="tN" min="10" step="100"></label>
+            <label class="f">신호 캔들 간격<select id="tIv"><option value="5m">5분</option><option value="15m">15분</option><option value="1h">1시간</option><option value="4h">4시간</option></select></label>
+            <label class="f">평소 기준 길이 (캔들 수)<input type="number" id="tW" min="20" max="1000" step="10"></label>
+            <label class="f">진입: 평소 대비 ±%<input type="number" id="tEi" min="0.1" max="20" step="0.1"></label>
+            <label class="f">청산: ±% 안으로 돌아오면<input type="number" id="tX" min="0" max="10" step="0.1"></label>
+            <label class="f">손절: ±% 넘게 더 벌어지면<input type="number" id="tS" min="0.2" max="50" step="0.1"></label>
+            <label class="f">청산 뒤 재진입 대기 (분)<input type="number" id="tCool" min="0" max="1440" step="1"></label>
+            <label class="f">수수료: 그로스 모드 (% / 다리)<input type="number" id="tFg" min="0" max="1" step="0.001"></label>
+            <label class="f">수수료: 일반 (% / 다리)<input type="number" id="tFn" min="0" max="1" step="0.001"></label>
+            <label class="f">모의 슬리피지 (% / 체결)<input type="number" id="tSl" min="0" max="5" step="0.01"></label>
+          </div>
+          <div class="tlbl">지켜볼 쌍</div>
+          <div class="trow" style="justify-content:flex-start" id="tPairs">
+            <label class="chk"><input type="checkbox" value="sh"> 삼성·하이닉스</label><label class="chk"><input type="checkbox" value="hm"> 하이닉스·마이크론</label><label class="chk"><input type="checkbox" value="sm"> 삼성·마이크론</label>
+          </div>
+          <label class="chk"><input type="checkbox" id="tPause"> 그로스 모드가 꺼진 종목이 낀 쌍은 새로 진입하지 않기</label>
+          <p class="hint">시간 제한(야간·주말)과 하루 최대 손실 제한은 없어요. 주문은 시장가 기준으로 계산하고, 모의 체결가는 그 순간 마지막 가격에 슬리피지를 더한 값입니다.</p>
+          <button type="button" class="btn primary" id="tSave" style="align-self:flex-start">설정 저장</button>
+        </div></details>
+        <details class="more" data-k="autolog"><summary>거래 기록</summary><div class="in"><div class="tbl" id="tTrades"></div></div></details>
+        <button type="button" class="btn" id="tLogout" style="align-self:flex-start;font-size:13px;padding:6px 10px">이 기기에서 비밀번호 지우기</button>
+      </div>
+    </div>
+  </details>
 
   <section class="panel" aria-label="갭 흐름과 뉴스">
     <div class="chead">
@@ -980,7 +1052,8 @@ async function alarmOn(){
 async function alarmOff(){
   const sub=alarmSub,k=keyOf(pair);
   await pushApi('unsub',{endpoint:sub.endpoint,pair:k}).catch(()=>{});onPairs.delete(k);
-  if(!onPairs.size){alarmSub=null;await sub.unsubscribe().catch(()=>{})}
+  // 매매 알림을 이 기기로 받고 있으면 브라우저 구독은 남겨 둡니다.
+  if(!onPairs.size&&!(tData&&tData.notify)){alarmSub=null;await sub.unsubscribe().catch(()=>{})}else if(!onPairs.size)alarmSub=null;
   drawAlarm();
 }
 $('aToggle').addEventListener('click',async()=>{
@@ -1006,6 +1079,95 @@ showAlarmSet();loadSideZ();
   // 알림 서버가 % 단위를 아는 새 버전인지 확인합니다(모르면 배포 전까지 갭 점수로 알린다고 안내).
   pushApi('key').then(j=>{srvPct=Array.isArray(j.units)&&j.units.includes('pct');drawAlarm()}).catch(()=>{});
 })();
+/* ---------- 자동매매(모의) ----------
+   알림 서버(Worker)가 1분마다 세 쌍의 '평소 대비 가격 차이 %'를 보고, 진입 기준을 넘은 쌍 중 가장 많이 벌어진 쌍 하나에 모의 진입합니다.
+   이 패널은 서버의 상태를 보여 주고 설정을 바꿉니다. 모든 요청에 비밀번호(서버의 TRADE_TOKEN)가 필요하고, 비밀번호는 이 기기에만 저장합니다. */
+const TP={sh:['SMSN','SKHX','삼성·하이닉스'],hm:['MU','SKHX','하이닉스·마이크론'],sm:['MU','SMSN','삼성·마이크론']};
+const tSide=(pair,dir)=>{const [lo,hi]=TP[pair];return dir==='hs'?`${hi} 숏 · ${lo} 롱`:`${lo} 숏 · ${hi} 롱`};
+const tReason={target:'평소로 돌아옴',stop:'손절',manual:'직접 청산'};
+const tTime=t=>new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).replace(/(\d+)\. (\d+)\. /,'$1.$2 ');
+const tAgo=t=>{const s=Math.max(0,(Date.now()-t)/1000);return s<90?`${Math.round(s)}초 전`:s<5400?`${Math.round(s/60)}분 전`:`${Math.round(s/3600)}시간 전`};
+let tTok=store.get('hlgap.tradeTok')||'',tData=null,tCloseArm=0;
+async function tradeApi(path,body={}){
+  const r=await fetch(PUSH_API+'/api/trade/'+path,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+tTok},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||'HTTP '+r.status);e.status=r.status;throw e}return j;
+}
+function tMsg(m){$('tMsg').textContent=m||'';$('tMsg').hidden=!m}
+function tShowLogin(m){$('tLogin').hidden=false;$('tMain').hidden=true;$('tSum').textContent='';if(m)$('tLoginMsg').textContent=m}
+async function curSub(){try{const reg=await navigator.serviceWorker.getRegistration();return (reg&&await reg.pushManager.getSubscription())||null}catch(e){return null}}
+async function tLoad(){
+  if(!tTok)return tShowLogin();
+  if(!$('tMain').hidden&&document.visibilityState!=='visible')return;
+  try{const sub=await curSub();tData=await tradeApi('status',{endpoint:sub&&sub.endpoint});tDraw()}
+  catch(e){if(e.status===401){tTok='';try{localStorage.removeItem('hlgap.tradeTok')}catch(_){};tShowLogin('비밀번호가 맞지 않아요. 다시 입력해 주세요.')}
+    else if(e.status===503)tShowLogin(e.message);else if($('tMain').hidden)tShowLogin(`서버에 연결하지 못했어요 (${e.message}).`);else tMsg(`상태를 새로 받지 못했어요 (${e.message}).`)}
+}
+function tDraw(){
+  const d=tData,c=d.cfg,o=d.open,mk=d.mark;$('tLogin').hidden=true;$('tMain').hidden=false;
+  [...$('tMode').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===c.mode));
+  $('tLast').textContent=mk?`마지막 확인 ${tAgo(mk.t)} · 1분마다`:'아직 확인 전(배포 뒤 1분 안에 시작)';
+  $('tE').textContent=`±${c.E}%`;
+  // 열린 포지션
+  if(o){const v=o.now?o.now.v:null,pl=o.upnl;
+    $('tPos').innerHTML=`<div class="tsub">${TP[o.pair][2]} · ${tSide(o.pair,o.dir)} · 다리당 $${o.N.toLocaleString('en-US')}</div>
+      <div class="big ${pl==null?'':pl>=0?'pos':'neg'}">${pl==null?'–':money(pl)}</div>
+      <div class="tsub">진입 ${tTime(o.t)} ${fmtP(o.v)} → 지금 ${v==null?'–':fmtP(v)} · 청산 ±${c.X}% 안 · 손절 ±${c.S}% 밖</div>`;
+    $('tSum').textContent=`${TP[o.pair][2]} ${pl==null?'':money(pl)}`;
+  }else{const wait=d.lastExit&&Date.now()-d.lastExit<c.cooldownMin*6e4?` · 재진입 대기 ${Math.ceil((c.cooldownMin*6e4-(Date.now()-d.lastExit))/6e4)}분`:'';
+    $('tPos').innerHTML=`<div class="tsub">포지션 없음${wait}</div><div class="tsub">${c.mode==='off'?'꺼져 있어요. ‘모의 매매’를 누르면 시작합니다.':`±${c.E}% 넘게 벌어진 쌍이 생기면 가장 많이 벌어진 쌍에 다리당 $${c.N.toLocaleString('en-US')}로 들어가요.`}</div>`;
+    $('tSum').textContent=c.mode==='off'?'꺼짐':'대기 중';}
+  // 쌍별 지금 값
+  $('tWatch').innerHTML=['sh','hm','sm'].map(p=>{const m=mk&&mk.marks[p],on=c.pairs.includes(p),bl=mk&&mk.blocked&&mk.blocked[p];
+    const a=m?Math.abs(m.v):0,st=!on?'안 봄':!m?'시세 없음':bl?bl:a>=c.S?'손절 범위':a>=c.E?'기준 넘음':'';
+    return `<div class="${on&&m&&a>=c.E&&a<c.S&&!bl?'over':''}">${TP[p][2]}<span class="v">${m?fmtP(m.v):'–'}</span>${st}</div>`}).join('');
+  const g=d.growth;$('tGrowth').textContent=g?'그로스 모드(수수료 할인): '+['xyz:SMSN','xyz:SKHX','xyz:MU'].map(k=>`${k.slice(4)} ${g.on[k]===true?'켜짐':g.on[k]===false?'꺼짐':'?'}`).join(' · ')+` · ${tAgo(g.t)} 확인(1시간마다)`:'그로스 모드: 아직 확인 전';
+  // 합계
+  const s=d.sum||{n:0,pnl:0,fees:0,wins:0};
+  $('tStats').innerHTML=`<div>누적 손익<b class="${s.pnl>=0?'pos':'neg'}">${money(s.pnl)}</b></div><div>거래<b>${s.n}</b></div><div>승률<b>${s.n?Math.round(s.wins/s.n*100)+'%':'–'}</b></div><div>수수료 합계<b>$${(+s.fees).toFixed(0)}</b></div>`;
+  $('tNotify').textContent=d.notify?'매매 알림 끄기':'이 기기로 매매 알림 받기';$('tClose').disabled=!o;
+  // 거래 기록
+  // 휴대폰 폭에 맞게 세 칸: 시각·쌍 / 포지션·갭 / 손익·이유
+  $('tTrades').innerHTML=d.trades.length?`<table><thead><tr><th>진입 → 청산</th><th>포지션 · 갭</th><th>손익</th></tr></thead><tbody>${d.trades.map(t=>`<tr><td>${tTime(t.t_in)}<br>${tTime(t.t_out)}</td><td>${tSide(t.pair,t.dir)}<br>${fmtP(t.v_in,1)} → ${fmtP(t.v_out,1)}</td><td><b class="${t.pnl>=0?'pos':'neg'}">${money(t.pnl)}</b><br>${tReason[t.reason]||t.reason}</td></tr>`).join('')}</tbody></table>`:'<p class="hint">아직 거래가 없어요.</p>';
+  // 설정 칸(편집 중이 아니면 서버 값으로)
+  const se=document.querySelector('details[data-k="autoset"]');
+  if(!se.contains(document.activeElement)){
+    $('tN').value=c.N;$('tIv').value=c.iv;$('tW').value=c.W;$('tEi').value=c.E;$('tX').value=c.X;$('tS').value=c.S;$('tCool').value=c.cooldownMin;$('tFg').value=c.feeGrowth;$('tFn').value=c.feeNormal;$('tSl').value=c.slip;$('tPause').checked=c.pauseNoGrowth;
+    [...$('tPairs').querySelectorAll('input')].forEach(i=>i.checked=c.pairs.includes(i.value));
+  }
+}
+async function tSaveCfg(patch,okMsg){
+  try{const {cfg}=await tradeApi('cfg',{cfg:{...tData.cfg,...patch}});tData.cfg=cfg;tDraw();tMsg(okMsg)}catch(e){tMsg(`저장하지 못했어요 (${e.message}).`)}
+}
+$('tTokSave').addEventListener('click',()=>{const v=$('tTok').value.trim();if(!v)return;tTok=v;store.set('hlgap.tradeTok',v);$('tTok').value='';tLoad()});
+$('tTok').addEventListener('keydown',ev=>{if(ev.key==='Enter')$('tTokSave').click()});
+$('tLogout').addEventListener('click',()=>{tTok='';tData=null;try{localStorage.removeItem('hlgap.tradeTok')}catch(e){}tShowLogin('이 기기에서 비밀번호를 지웠어요.')});
+$('tMode').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||!tData||b.dataset.m===tData.cfg.mode)return;
+  tSaveCfg({mode:b.dataset.m},b.dataset.m==='off'?'껐어요. 들고 있는 포지션은 청산 규칙대로 계속 관리해요.':'모의 매매를 켰어요. 1분마다 확인합니다.')});
+$('tSave').addEventListener('click',()=>{const pairs=[...$('tPairs').querySelectorAll('input:checked')].map(i=>i.value);
+  if(!pairs.length)return tMsg('지켜볼 쌍을 하나 이상 골라 주세요.');
+  tSaveCfg({N:+$('tN').value,iv:$('tIv').value,W:+$('tW').value,E:+$('tEi').value,X:+$('tX').value,S:+$('tS').value,cooldownMin:+$('tCool').value,feeGrowth:+$('tFg').value,feeNormal:+$('tFn').value,slip:+$('tSl').value,pauseNoGrowth:$('tPause').checked,pairs},'설정을 저장했어요. 다음 확인(1분 안)부터 적용돼요.')});
+// 지금 청산: 한 번 누르면 확인 문구로 바뀌고, 4초 안에 한 번 더 눌러야 실행합니다.
+$('tClose').addEventListener('click',async()=>{const b=$('tClose');
+  if(Date.now()-tCloseArm>4000){tCloseArm=Date.now();b.textContent='한 번 더 누르면 청산';setTimeout(()=>{if(Date.now()-tCloseArm>=4000)b.textContent='지금 청산'},4100);return}
+  tCloseArm=0;b.textContent='지금 청산';b.disabled=true;
+  try{await tradeApi('close');tMsg('모의 포지션을 청산했어요.')}catch(e){tMsg(e.message)}
+  await tLoad()});
+$('tNotify').addEventListener('click',async()=>{const b=$('tNotify');b.disabled=true;
+  try{
+    if(tData.notify){const sub=await curSub();if(sub)await tradeApi('notify',{sub:sub.toJSON(),on:false});tMsg('이 기기의 매매 알림을 껐어요.')}
+    else{if(!pushOK)throw new Error(isIOS&&!standalone?'아이폰은 홈 화면에 추가한 앱에서 켤 수 있어요.':'이 브라우저는 푸시 알림을 지원하지 않아요.');
+      const perm=await Notification.requestPermission();if(perm!=='granted')throw new Error('알림을 허용해야 받을 수 있어요.');
+      const reg=await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;const {key}=await pushApi('key');
+      let sub=await reg.pushManager.getSubscription();if(sub&&sub.options.applicationServerKey&&b64u(sub.options.applicationServerKey)!==key){await sub.unsubscribe();sub=null}
+      sub=sub||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:fromB64u(key)});
+      await tradeApi('notify',{sub:sub.toJSON(),on:true});tMsg('켰어요. 확인용 알림을 하나 보냈어요.')}
+  }catch(e){tMsg(e.message)}
+  b.disabled=false;await tLoad()});
+// 패널을 열어 두면 30초마다 새로 받습니다.
+const tFold=document.querySelector('details[data-k="auto"]');
+tFold.addEventListener('toggle',()=>{if(tFold.open)tLoad()});
+setInterval(()=>{if(tFold.open&&document.visibilityState==='visible'&&tTok)tLoad()},30000);
+if(tTok)tLoad();else tShowLogin();
 let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(render,150)});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(!ws||ws.readyState>1))loadHistory()});
 // 접고 편 상태를 기기에 기억합니다.
