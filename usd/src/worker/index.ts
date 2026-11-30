@@ -5,7 +5,7 @@ import { fetchCalendar } from "./calendar.ts";
 import { fetchNews } from "./news.ts";
 import { checkGapAlerts, myAlerts, sendTest, subscribe, unsubscribe } from "./gap-alert.ts";
 import { vapidKeys } from "./push.ts";
-import { closeNow, runTrader, saveCfg, setNotify, tradeStatus } from "./trader.ts";
+import { closeNow, notifyAll, runTrader, saveCfg, setNotify, tradeStatus } from "./trader.ts";
 
 interface Env {
   DB: D1Database; // 갭 신호 알림 구독(push_meta, gap_alerts), 자동매매 기록(trade_*)
@@ -164,6 +164,13 @@ async function tradeRoute(request: Request, url: URL, env: Env): Promise<Respons
     case "notify": {
       const error = await setNotify(env.DB, body.sub, body.on);
       return json(error ? { error } : { ok: true }, error ? 400 : 200);
+    }
+    case "push": {
+      // PC 자동매매 프로그램(../trader)이 보내는 알림을 매매 알림 켠 기기로 전달
+      if (typeof body.title !== "string" || !body.title || body.title.length > 200 || (body.body != null && (typeof body.body !== "string" || body.body.length > 1000)))
+        return json({ error: "알림 형식이 올바르지 않습니다." }, 400);
+      await notifyAll(env.DB, { title: body.title, body: (body.body as string | undefined) ?? "", tag: `trade-pc-${Date.now()}`, url: "./" });
+      return json({ ok: true });
     }
     default:
       return json({ error: "없는 경로입니다." }, 404);

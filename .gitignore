@@ -3,3 +3,6 @@ node_modules/
 .dev.vars
 *.log
 .claude/
+# PC 자동매매 프로그램: 키(.env)와 매매 기록은 저장소에 올리지 않음
+trader/.env
+trader/data/

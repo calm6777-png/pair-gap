@@ -71,7 +71,7 @@
 - **그로스 모드**(HIP-3 수수료 할인)는 한 시간마다 `metaAndAssetCtxs`(dex `xyz`)의 `growthMode`로 확인합니다. 바뀌면 매매 알림을 받는 기기로 알리고, 모의 수수료(그로스 0.01% / 일반 0.09%, 다리당)에 반영합니다. 기본으로 그로스 모드가 꺼진 종목이 낀 쌍은 새로 진입하지 않습니다(설정에서 끌 수 있음).
 - 갭 차트의 **자동매매** 패널에서 켜고 끄기, 지금 청산, 설정, 거래 기록, 매매 알림 받기를 합니다. 모든 요청에 비밀번호가 필요합니다: Cloudflare 대시보드 → Workers & Pages → `dollar` → Settings → Variables and Secrets에 **Secret** `TRADE_TOKEN`(12자 이상)을 넣고, 패널에 같은 값을 입력합니다. 저장소에는 두지 않습니다.
 - 확인 간격은 크론의 최소 단위인 1분입니다. 초 단위 대응이 필요하면 실시간 연결(WebSocket)을 유지하는 별도 실행 환경으로 옮겨야 합니다.
-- 실제 주문(하이퍼리퀴드 API 지갑)은 다음 단계입니다. API 지갑 키도 `TRADE_TOKEN`처럼 Secret으로만 넣습니다.
+- **실제 주문은 PC 프로그램 [`trader/`](trader/README.md)이 합니다**(같은 판단 규칙, 설정 파일 `trader/config.jsonc`, 키는 `trader/.env`). Worker는 모의 매매와 알림만 하고 키를 받지 않습니다. PC 프로그램은 `/api/trade/push`(TRADE_TOKEN)로 매매 알림을 휴대폰에 보냅니다. PC에서 실제 매매를 돌릴 때는 패널에서 Worker 모의 매매를 꺼 두면 알림이 섞이지 않습니다.
 
 ## 구조
 

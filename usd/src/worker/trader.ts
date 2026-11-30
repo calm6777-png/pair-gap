@@ -62,7 +62,7 @@ async function fetchGrowth(): Promise<Record<string, boolean>> {
 
 const feeOf = (cfg: TradeCfg, g: Growth | null) => (coin: string) => (g?.on[coin] === false ? cfg.feeNormal : g?.on[coin] === true ? cfg.feeGrowth : cfg.feeNormal);
 
-async function notifyAll(db: D1Database, msg: PushMessage) {
+export async function notifyAll(db: D1Database, msg: PushMessage) {
   const { results } = await db.prepare("SELECT endpoint,p256dh,auth FROM trade_notify").all<{ endpoint: string; p256dh: string; auth: string }>();
   for (const row of results) {
     const r = await sendPush(db, row, msg);

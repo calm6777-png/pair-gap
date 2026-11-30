@@ -1,0 +1,21 @@
+{
+  "name": "pair-gap-trader",
+  "private": true,
+  "type": "module",
+  "description": "삼성·하이닉스·마이크론 갭 자동매매 (PC에서 실행)",
+  "scripts": {
+    "start": "node src/main.ts",
+    "status": "node src/main.ts status",
+    "test-order": "node src/main.ts test-order",
+    "check-sign": "node src/main.ts check-sign",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.1.2",
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0"
+  }
+}
