@@ -57,3 +57,28 @@ export function nextAlert(side: Side, z: number, E: number, X: number, gap = 0.5
   }
   return { side: s, alert: null };
 }
+
+/** 단계 알림 상태: 마지막으로 알린 쪽(s)과 그쪽으로 몇 번째 단계까지 알렸는지(k, 1부터) */
+export interface Ladder {
+  s: Side;
+  k: number;
+}
+
+/**
+ * 단계 알림. 기준을 여러 개(예: 1.5·2·2.5·3%) 두고, 같은 쪽으로 새 단계를 넘을 때마다 한 번씩 알립니다.
+ * 한 번에 여러 단계를 건너뛰면 가장 높은 단계 하나만 알립니다.
+ * 바로 아래 단계 밑으로 내려오면 그 위 단계를 다시 알릴 수 있고(예: 2%를 알린 뒤 1.5% 밑으로 내려왔다가 다시 2%),
+ * 재알림 기준(±X) 안으로 돌아오면 처음부터 다시 셉니다. 반대쪽으로 넘어가면 바로 그쪽 단계를 알립니다.
+ * lv: 0보다 큰 기준들(작은 것부터). gap은 nextAlert와 같은 뜻(첫 단계와 재알림 기준 사이 최소 간격).
+ */
+export function nextLadder(st: Ladder, z: number, lv: number[], X: number, gap = 0.5): { st: Ladder; alert: { side: "h" | "s"; level: number; k: number } | null } {
+  const x = Math.max(0, Math.min(X, lv[0] - gap));
+  let { s, k } = st;
+  if ((s === "h" && z <= x) || (s === "s" && z >= -x) || !s) (s = null), (k = 0);
+  const side: "h" | "s" = s ?? (z >= 0 ? "h" : "s");
+  const a = side === "h" ? z : -z;
+  while (k > 1 && a < lv[k - 2]) k--; // 아래 단계 밑으로 내려오면 그 위 단계를 다시 알릴 수 있게
+  const c = lv.filter((v) => a >= v).length;
+  if (c > k) return { st: { s: side, k: c }, alert: { side, level: lv[c - 1], k: c } };
+  return { st: { s, k }, alert: null };
+}

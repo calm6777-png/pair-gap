@@ -97,7 +97,13 @@ h2{font-size:16px;font-weight:700;margin:0}
 .alarm .seg{align-self:flex-start}
 .alarm .albl{font-size:13px;color:var(--fg2);margin-top:4px}
 .alarm .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
-#aIvs button+button{border-left:1px solid var(--line)}
+.arule .seg button+button{border-left:1px solid var(--line)}
+/* 알림 줄: 간격 버튼 + 단계 기준 칸 + 지우기 */
+.arule{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.arule:first-child{border-top:0;padding-top:4px}
+.arule label.f{flex:1 1 150px}
+.arule .del{flex:none;width:38px;height:38px;padding:0;color:var(--fg2)}
+#aAdd{align-self:flex-start}
 .alarm .num{color:var(--fg)}
 /* 접고 펴는 부가 정보 */
 details.more>summary{cursor:pointer;list-style:none;font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:6px;padding:2px 0}
@@ -251,15 +257,13 @@ th{color:var(--muted);font-weight:500} td:first-child,th:first-child{text-align:
     <div class="asub" id="aOthers" hidden></div>
     <p class="hint" id="aHint" hidden></p>
     <details class="more" data-k="alarm"><summary>알림 조건</summary><div class="in">
-      <div class="albl">알릴 간격 · 여러 개 고르면 모두 같은 쪽으로 넘을 때만</div>
-      <div class="seg" role="group" aria-label="알릴 간격" id="aIvs">
-        <button type="button" data-iv="5m">5분</button><button type="button" data-iv="15m">15분</button><button type="button" data-iv="1h">1시간</button><button type="button" data-iv="4h">4시간</button><button type="button" data-iv="1d">일봉</button>
-      </div>
+      <div class="albl">알림 줄 · 줄마다 따로 알려요. 한 줄에 간격을 여러 개 고르면 모두 같은 쪽으로 넘을 때만 알려요.</div>
+      <div id="aRules"></div>
+      <button type="button" class="btn" id="aAdd">+ 알림 줄 추가</button>
       <div class="grid2">
-        <label class="f"><span>알림 기준: <span class="unL">갭 점수 ±</span></span><input type="number" id="aE" min="0.5" max="4" step="0.1" value="2"></label>
         <label class="f"><span>재알림 기준: <span class="unL">갭 점수 ±</span></span><input type="number" id="aX" min="0" max="3" step="0.1" value="0.5"></label>
       </div>
-      <div class="albl" style="margin-top:0">한 번 알린 뒤에는 값이 재알림 기준 안으로 돌아와야 같은 쪽을 다시 알려요. 조건은 종목 쌍마다 따로이고, 단위는 ‘신호 기준 바꾸기’에서 고릅니다.</div>
+      <div class="albl" style="margin-top:0">단계 기준(예: 1.5, 2, 2.5, 3)은 새 단계를 넘을 때마다 한 번씩 알려요. 바로 아래 단계 밑으로 내려왔다가 다시 넘으면 또 알리고, 재알림 기준 안으로 돌아오면 처음부터 다시 셉니다. 조건은 종목 쌍마다 따로이고, 단위는 ‘신호 기준 바꾸기’에서 고릅니다.</div>
       <button type="button" class="btn" id="aTest" style="align-self:flex-start" hidden>테스트 알림 보내기</button>
     </div></details>
   </section>
@@ -490,19 +494,35 @@ let cand={S:new Map(),H:new Map(),M:new Map()};   // 종목별 t -> {t,T,o,h,l,c
 let rows=[];                      // merged {t,T,s,h,S,H}: s·h는 종가, S·H는 각 종목 캔들
 let news=[];try{news=JSON.parse(store.get('hlgap.news')||'[]')}catch(e){}
 let sel=null,hoverI=null,ws=null,lastMsg=0,ctx={};
-// 알림 조건(종목 쌍마다 따로): 알릴 간격(짧은 것부터)·알림 기준·재알림 기준.
+// 알림 조건(종목 쌍마다 따로): 알림 줄 여러 개(rules)와 재알림 기준(X·Xp).
+// 줄 하나 = 알릴 간격(ivs, 짧은 것부터) + 단계 기준(lp: 가격 차이 %, lz: 갭 점수. 작은 것부터).
+// 예전 설정(간격 하나 묶음 + 알림 기준 하나)은 그 줄을 단계 기준으로 바꾸고, 15분봉·1시간봉 줄이 따로 없으면 채워 넣습니다.
 // 삼성·하이닉스는 쌍을 고르기 전에 이 기기에 저장한 설정을 이어받습니다.
-// liveZ는 차트가 보고 있는 간격의 지금 갭 점수, sideZ는 다른 간격의 값입니다.
-function loadAlarmSet(p){
-  try{const o=JSON.parse(store.get('hlgap.a.'+p)||'null');if(o&&Array.isArray(o.ivs)&&o.ivs.length&&o.ivs.every(v=>IV_NAME[v]))return {Ep:1.5,Xp:0.3,...o}}catch(e){}
-  if(p!=='sh')return {ivs:['15m'],E:2,X:0.5,Ep:1.5,Xp:0.3};
-  let ivs=null;try{ivs=JSON.parse(store.get('hlgap.aivs')||'null')}catch(e){}
-  const m=store.get('hlgap.amode');if(!(Array.isArray(ivs)&&ivs.length&&ivs.every(v=>IV_NAME[v])))ivs=m==='both'?['15m','1h']:m==='1h'?['1h']:['15m'];
-  const e=store.get('hlgap.f.aE'),x=store.get('hlgap.f.aX');
-  return {ivs,E:e?+e:2,X:x!=null&&x!==''?+x:0.5,Ep:1.5,Xp:0.3};
+const LADDER=[1.5,2,2.5,3],LADDER_Z=[2,2.5,3];
+const validIvs=a=>Array.isArray(a)&&a.length&&a.every(v=>IV_NAME[v]);
+const validLv=a=>Array.isArray(a)&&a.length&&a.every(v=>typeof v==='number'&&v>0);
+function withBoth(rules){
+  ['15m','1h'].forEach(v=>{if(!rules.some(q=>q.ivs.join()===v))rules.push({ivs:[v],lp:[...LADDER],lz:[...LADDER_Z]})});
+  return rules.slice(0,6);
 }
-// liveZ·sideZ[간격]은 {z: 갭 점수, p: 평소 대비 가격 차이 %}
-let aset=loadAlarmSet(pair),alarmIvs=aset.ivs,liveZ=null,sideZ={};
+function loadAlarmSet(p){
+  let o=null;try{o=JSON.parse(store.get('hlgap.a.'+p)||'null')}catch(e){}
+  if(o&&Array.isArray(o.rules)&&o.rules.length&&o.rules.every(q=>validIvs(q.ivs)&&validLv(q.lp)&&validLv(q.lz)))return {X:.5,Xp:.3,...o};
+  let old=o&&validIvs(o.ivs)?{Ep:1.5,Xp:.3,E:2,X:.5,...o}:null;
+  if(!old&&p==='sh'){
+    let ivs=null;try{ivs=JSON.parse(store.get('hlgap.aivs')||'null')}catch(e){}
+    const m=store.get('hlgap.amode');if(!validIvs(ivs))ivs=m==='both'?['15m','1h']:m==='1h'?['1h']:['15m'];
+    const e=store.get('hlgap.f.aE'),x=store.get('hlgap.f.aX');
+    old={ivs,E:e?+e:2,X:x!=null&&x!==''?+x:.5,Ep:1.5,Xp:.3};
+  }
+  if(!old)return {rules:withBoth([]),X:.5,Xp:.3};
+  const r0={ivs:old.ivs,lp:old.Ep===1.5?[...LADDER]:[old.Ep],lz:old.E===2?[...LADDER_Z]:[old.E]};
+  return {rules:withBoth([r0]),X:old.X,Xp:old.Xp};
+}
+// liveZ는 차트가 보고 있는 간격의 지금 값, sideZ[간격]은 다른 간격의 값. 둘 다 {z: 갭 점수, p: 평소 대비 가격 차이 %}
+// alarmIvs는 알림 줄들이 쓰는 간격 전부(짧은 것부터)입니다.
+const ivsOf=A=>Object.keys(IV_NAME).filter(v=>A.rules.some(q=>q.ivs.includes(v)));
+let aset=loadAlarmSet(pair),alarmIvs=ivsOf(aset),liveZ=null,sideZ={};
 // 기준 단위: 'pct' 평소 대비 가격 차이 %(기본), 'z' 갭 점수. 맨 위 판정·차트 띠·매매 규칙 결과·알림이 모두 이 단위를 씁니다.
 let unit=store.get('hlgap.unit')==='z'?'z':'pct';
 const UN={pct:{what:'가격 차이',u:'%',f:v=>fmtP(v)},z:{what:'갭 점수',u:'',f:v=>(v>0?'+':'')+v.toFixed(2)}};
@@ -936,8 +956,8 @@ function setUnit(v){
   [...$('unSeg').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.un===v));
   $('setP').hidden=v!=='pct';$('setZ').hidden=v==='pct';
   document.querySelectorAll('.unL').forEach(e=>e.textContent=v==='pct'?'가격 차이 ±%':'갭 점수 ±');
-  const [mE,xE,mX,xX]=v==='pct'?[.1,20,0,10]:[.5,4,0,3];
-  Object.assign($('aE'),{min:mE,max:xE});Object.assign($('aX'),{min:mX,max:xX});
+  const [mX,xX]=v==='pct'?[0,10]:[0,3];
+  Object.assign($('aX'),{min:mX,max:xX});
   showAlarmSet();
 }
 $('unSeg').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.dataset.un===unit)return;setUnit(b.dataset.un);render();drawAlarm();syncAlarm(true)});
@@ -946,7 +966,7 @@ $('bReload').addEventListener('click',()=>{['S','H','M'].forEach(k=>{COIN[k]=$('
 function setPair(p){
   if(!PAIRS[p]||p===pair)return;
   pair=p;store.set('hlgap.pair',p);applyPair();showPos();
-  aset=loadAlarmSet(p);alarmIvs=aset.ivs;showAlarmSet();sideZ={};
+  aset=loadAlarmSet(p);alarmIvs=ivsOf(aset);showAlarmSet();sideZ={};
   hoverI=null;view.end=0;view.rightT=null;
   remerge();
   if(rows.length<30){rows=[];render();loadHistory()}else render();
@@ -957,23 +977,25 @@ document.querySelectorAll('.who .cell').forEach(b=>b.addEventListener('click',()
 
 /* ---------- 신호 알림 (휴대폰 푸시) ---------- */
 // Cloudflare Worker가 1분마다 갭 점수를 계산해, 이 기기에서 정한 조건을 만족하면 푸시를 보냅니다. 종목 쌍마다 따로 켜고 끕니다.
-// 조건: 고른 간격(하나 이상)의 갭 점수가 모두 같은 쪽으로 알림 기준을 넘을 때. 재알림 기준 안으로 돌아와야 같은 쪽을 또 알립니다.
+// 조건: 알림 줄마다, 고른 간격(하나 이상)의 값이 모두 같은 쪽으로 새 단계 기준을 넘을 때. 재알림 기준 안으로 돌아오면 처음부터 다시 셉니다.
 // 화면을 닫아 둬도 옵니다. 조건과 평소 길이·손절·종목은 켤 때와 바꿀 때마다 서버에 함께 보냅니다.
 const PUSH_API=location.hostname.endsWith('github.io')?'https://dollar.calm6777.workers.dev':'';
 const clamp=(v,lo,hi,d)=>Math.max(lo,Math.min(hi,Number.isFinite(v)?v:d));
 // 서버가 쌍을 구분하는 키: "낮은쪽코인|높은쪽코인"
 const keyOf=p=>`${COIN[PAIRS[p].lo]}|${COIN[PAIRS[p].hi]}`;
+// 줄의 지금 단위 단계 기준
+const lvOf=q=>unit==='pct'?q.lp:q.lz;
 function alarmCfg(p=pair){
-  const A=p===pair?aset:loadAlarmSet(p);
-  // 갭 점수 기준(E·X·S)은 단위와 상관없이 늘 보냅니다. unit을 모르는 예전 Worker는 이 값으로 알립니다.
-  return {W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:clamp(+A.E,.5,4,2),X:clamp(+A.X,0,3,.5),S:Math.max(1,Math.min(99,+$('stop').value||99)),
-    unit,Ep:clamp(+A.Ep,.1,20,1.5),Xp:clamp(+A.Xp,0,10,.3),Sp:clamp(+$('stopP').value,.2,50,4),
-    coinS:COIN[PAIRS[p].lo],coinH:COIN[PAIRS[p].hi],ivs:A.ivs};
+  const A=p===pair?aset:loadAlarmSet(p),r0=A.rules[0];
+  // 첫 줄의 첫 단계를 예전 형식(ivs·E·Ep)으로도 보냅니다. 알림 줄을 모르는 예전 Worker는 이 값으로 알립니다.
+  return {W:Math.max(20,Math.min(1000,parseInt($('win').value)||96)),E:clamp(+r0.lz[0],.5,4,2),X:clamp(+A.X,0,3,.5),S:Math.max(1,Math.min(99,+$('stop').value||99)),
+    unit,Ep:clamp(+r0.lp[0],.1,20,1.5),Xp:clamp(+A.Xp,0,10,.3),Sp:clamp(+$('stopP').value,.2,50,4),
+    coinS:COIN[PAIRS[p].lo],coinH:COIN[PAIRS[p].hi],ivs:r0.ivs,rules:A.rules.map(q=>({ivs:q.ivs,lv:lvOf(q)}))};
 }
-// 알림 조건 칸의 지금 단위 기준: {E, X}
-const aTh=()=>{const c=alarmCfg();return unit==='pct'?{E:c.Ep,X:c.Xp}:{E:c.E,X:c.X}};
-// Worker가 % 단위를 아는지(새 버전인지). 모르면 null, 확인되면 true/false
-let srvPct=null;
+const ruleNm=q=>q.ivs.length===1?`${IV_NAME[q.ivs[0]]}봉`:`${q.ivs.map(v=>IV_NAME[v]).join('·')} 동시`;
+const rulesTxt=()=>aset.rules.map(q=>`${ruleNm(q)} ±${lvOf(q).join('·')}${UN[unit].u}`).join(', ');
+// Worker가 % 단위·알림 줄을 아는지(새 버전인지). 모르면 null, 확인되면 true/false
+let srvPct=null,srvRules=null;
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const pushOK='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
@@ -986,25 +1008,28 @@ async function pushApi(path,body){
 }
 const alarmOnHere=()=>!!alarmSub&&onPairs.has(keyOf(pair));
 function drawAlarm(msg){
-  const on=alarmOnHere(),{E}=aTh(),U=UN[unit],nm=alarmIvs.map(v=>IV_NAME[v]),gw=`${U.what}가`,th=`±${E}${U.u}`;
-  const what=alarmIvs.length===1?`${nm[0]}봉 ${gw} ${th}를`:`${nm.join('·')}봉 ${gw} 모두 같은 쪽으로 ${th}를`;
-  // 새 단위를 모르는 예전 Worker면, 배포 전까지는 갭 점수로 알린다고 알려 줍니다.
-  const old=on&&unit==='pct'&&srvPct===false?` 다만 알림 서버가 아직 예전 버전이라, 서버를 새로 배포하기 전까지는 갭 점수 ±${alarmCfg().E}로 알려요.`:'';
-  $('aState').textContent=(on?`켜짐 · ${what} 넘으면 이 기기로 알려 드려요(1분마다 확인).`:`꺼짐 · 켜면 ${what} 넘을 때 화면을 닫아 둬도 알려 드려요.`)+old;
+  const on=alarmOnHere(),c=alarmCfg(),what=`${rulesTxt()} — ${UN[unit].what}가 단계마다 넘을 때`;
+  // 새 기능을 모르는 예전 Worker면, 배포 전까지는 어떻게 알리는지 알려 줍니다.
+  const old=!on?'':unit==='pct'&&srvPct===false?` 다만 알림 서버가 아직 예전 버전이라, 서버를 새로 배포하기 전까지는 ${ruleNm(aset.rules[0])} 갭 점수 ±${c.E}로만 알려요.`
+    :srvRules===false?` 다만 알림 서버가 아직 예전 버전이라, 서버를 새로 배포하기 전까지는 첫 줄(${ruleNm(aset.rules[0])} ±${lvOf(aset.rules[0])[0]}${UN[unit].u})로만 알려요.`:'';
+  $('aState').textContent=(on?`켜짐 · ${what} 이 기기로 알려 드려요(1분마다 확인).`:`꺼짐 · 켜면 ${what} 화면을 닫아 둬도 알려 드려요.`)+old;
   $('aToggle').textContent=on?'끄기':'알림 켜기';$('aToggle').classList.toggle('primary',!on);$('aTest').hidden=!on;
   const others=alarmSub?[...onPairs].filter(k=>k!==keyOf(pair)).map(k=>{const p=Object.keys(PAIRS).find(q=>keyOf(q)===k);return p?PAIRS[p].label:k.replace('|',' · ')}):[];
   $('aOthers').textContent=others.length?`다른 쌍 알림도 켜져 있어요: ${others.join(', ')}`:'';$('aOthers').hidden=!others.length;
   $('aHint').textContent=msg||'';$('aHint').hidden=!msg;
   drawAlarmNow();
 }
-// 고른 간격의 지금 갭 점수를 나란히 보여 줍니다. 차트가 보고 있는 간격은 실시간 값, 다른 간격은 1분마다 받아 온 값입니다.
+// 알림 줄마다 지금 값과 넘은 단계를 보여 줍니다. 차트가 보고 있는 간격은 실시간 값, 다른 간격은 1분마다 받아 온 값입니다.
+// 여러 간격 줄은 모두 같은 쪽으로 넘은 만큼(가장 덜 벗어난 값)으로 봅니다(서버의 agreeZ와 같음).
+const agree=zs=>zs.every(z=>z>0)?Math.min(...zs):zs.every(z=>z<0)?Math.max(...zs):0;
 function drawAlarmNow(){
-  const {E}=aTh(),f=v=>v==null?'–':UN[unit].f(v);
-  const zs=alarmIvs.map(v=>pick(iv===v&&liveZ!=null?liveZ:sideZ[v])),one=alarmIvs.length===1;
-  const over=alarmIvs.filter((v,i)=>zs[i]!=null&&Math.abs(zs[i])>=E).map(v=>IV_NAME[v]);
-  const st=zs.some(z=>z==null)?'':zs.every(z=>z>=E)?` · ${one?'':'모두 '}넘음(${NM.h} 비쌈)`:zs.every(z=>z<=-E)?` · ${one?'':'모두 '}넘음(${NM.s} 비쌈)`
-    :over.length===zs.length?' · 모두 넘었지만 방향이 달라요':over.length?` · ${over.join('·')}봉만 넘음`:' · 기준 안';
-  $('aNow').innerHTML='지금 '+alarmIvs.map((v,i)=>`${IV_NAME[v]}봉 <span class="num">${f(zs[i])}</span>`).join(' · ')+st;
+  const f=v=>v==null?'–':UN[unit].f(v),val=v=>pick(iv===v&&liveZ!=null?liveZ:sideZ[v]);
+  $('aNow').innerHTML='지금 '+aset.rules.map(q=>{
+    const zs=q.ivs.map(val),L=lvOf(q);
+    let st='';
+    if(zs.every(z=>z!=null)){const a=agree(zs),c=L.filter(x=>Math.abs(a)>=x).length;st=c?` <b>${L[c-1]}${UN[unit].u} 넘음(${a>0?NM.h:NM.s} 비쌈)</b>`:''}
+    return `${ruleNm(q)} <span class="num">${zs.map(f).join(' / ')}</span>${st}`;
+  }).join(' · ');
 }
 async function loadSideZ(){
   if(document.visibilityState!=='visible')return;
@@ -1021,14 +1046,45 @@ async function loadSideZ(){
 }
 setInterval(loadSideZ,60000);document.addEventListener('visibilitychange',loadSideZ);
 const saveAset=()=>store.set('hlgap.a.'+pair,JSON.stringify(aset));
-function setIvs(a){alarmIvs=Object.keys(IV_NAME).filter(v=>a.includes(v));aset.ivs=alarmIvs;saveAset();[...$('aIvs').children].forEach(b=>b.setAttribute('aria-pressed',alarmIvs.includes(b.dataset.iv)))}
-function showAlarmSet(){$('aE').value=unit==='pct'?aset.Ep:aset.E;$('aX').value=unit==='pct'?aset.Xp:aset.X;setIvs(aset.ivs)}
-// 간격 버튼은 켜고 끄는 방식입니다. 마지막 하나는 끌 수 없습니다.
-$('aIvs').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const v=b.dataset.iv,on=alarmIvs.includes(v);
-  if(on&&alarmIvs.length===1)return drawAlarm('알릴 간격은 하나 이상 골라야 해요.');
-  setIvs(on?alarmIvs.filter(x=>x!==v):[...alarmIvs,v]);drawAlarm();syncAlarm(false);loadSideZ()});
-// 알림 조건 칸은 지금 단위의 값을 고칩니다(갭 점수 E·X, 또는 % Ep·Xp).
-$('aE').addEventListener('change',()=>{if(unit==='pct')aset.Ep=clamp(+$('aE').value,.1,20,1.5);else aset.E=clamp(+$('aE').value,.5,4,2);saveAset();drawAlarm();syncAlarm(false)});
+// 알림 줄 칸을 다시 그립니다. 단계 기준 칸은 지금 단위(% 또는 갭 점수)의 값을 보여 주고 고칩니다.
+const IV_ORDER=['15m','1h','4h','5m','1d'];   // '+ 알림 줄 추가'가 고르는 간격 순서
+function drawRules(){
+  const u=unit==='pct'?'가격 차이 ±%':'갭 점수 ±';
+  $('aRules').innerHTML=aset.rules.map((q,i)=>`<div class="arule" data-i="${i}">
+    <div class="seg" role="group" aria-label="${i+1}번째 줄 알릴 간격">${Object.keys(IV_NAME).map(v=>`<button type="button" data-iv="${v}" aria-pressed="${q.ivs.includes(v)}">${v==='1d'?'일봉':IV_NAME[v]}</button>`).join('')}</div>
+    <label class="f"><span>단계 기준: ${u}</span><input type="text" inputmode="decimal" value="${lvOf(q).join(', ')}" aria-label="${i+1}번째 줄 단계 기준"></label>
+    <button type="button" class="btn del" aria-label="${i+1}번째 줄 지우기"${aset.rules.length===1?' disabled':''}>✕</button></div>`).join('');
+  $('aAdd').disabled=aset.rules.length>=6;
+}
+function showAlarmSet(){$('aX').value=unit==='pct'?aset.Xp:aset.X;alarmIvs=ivsOf(aset);drawRules()}
+function rulesChanged(){alarmIvs=ivsOf(aset);saveAset();drawRules();drawAlarm();syncAlarm(false);loadSideZ()}
+// "1.5, 2, 2.5, 3"을 단계 기준으로. 쉼표·띄어쓰기로 나누고, 작은 것부터·중복 없이 8개까지. 범위 밖이면 null
+function parseLv(t){
+  const [lo,hi]=unit==='pct'?[.1,20]:[.5,4];
+  const a=String(t).split(/[\s,\/]+/).filter(Boolean).map(Number);
+  if(!a.length||a.length>8||a.some(v=>!Number.isFinite(v)||v<lo||v>hi))return null;
+  return [...new Set(a.map(v=>Math.round(v*100)/100))].sort((x,y)=>x-y);
+}
+// 간격 버튼은 켜고 끄는 방식입니다. 줄마다 하나 이상이어야 하고, 같은 간격 묶음의 줄을 두 개 둘 수는 없습니다.
+$('aRules').addEventListener('click',ev=>{
+  const row=ev.target.closest('.arule');if(!row)return;const i=+row.dataset.i,q=aset.rules[i];
+  if(ev.target.closest('.del')){if(aset.rules.length>1){aset.rules.splice(i,1);rulesChanged()}return}
+  const b=ev.target.closest('button[data-iv]');if(!b)return;
+  const v=b.dataset.iv,on=q.ivs.includes(v),ivs=Object.keys(IV_NAME).filter(x=>x===v?!on:q.ivs.includes(x));
+  if(!ivs.length)return drawAlarm('줄마다 알릴 간격을 하나 이상 골라야 해요. 줄을 없애려면 ✕를 눌러 주세요.');
+  if(aset.rules.some((r,j)=>j!==i&&r.ivs.join()===ivs.join()))return drawAlarm('같은 간격의 알림 줄이 이미 있어요. 단계 기준은 그 줄에 더해 주세요.');
+  q.ivs=ivs;rulesChanged();
+});
+$('aRules').addEventListener('change',ev=>{
+  const inp=ev.target.closest('input');if(!inp)return;const q=aset.rules[+inp.closest('.arule').dataset.i],lv=parseLv(inp.value);
+  if(!lv){inp.value=lvOf(q).join(', ');return drawAlarm(unit==='pct'?'단계 기준은 0.1~20 사이 숫자를 쉼표로 나눠 8개까지 적어 주세요(예: 1.5, 2, 2.5, 3).':'단계 기준은 0.5~4 사이 숫자를 쉼표로 나눠 8개까지 적어 주세요(예: 2, 2.5, 3).')}
+  if(unit==='pct')q.lp=lv;else q.lz=lv;rulesChanged();
+});
+$('aAdd').addEventListener('click',()=>{
+  if(aset.rules.length>=6)return;
+  const v=IV_ORDER.find(x=>!aset.rules.some(r=>r.ivs.join()===x));if(!v)return drawAlarm('간격마다 알림 줄이 이미 있어요.');
+  aset.rules.push({ivs:[v],lp:[...LADDER],lz:[...LADDER_Z]});rulesChanged();
+});
 $('aX').addEventListener('change',()=>{if(unit==='pct')aset.Xp=clamp(+$('aX').value,0,10,.3);else aset.X=clamp(+$('aX').value,0,3,.5);saveAset();drawAlarm();syncAlarm(false)});
 // all이면 이 기기에서 켠 모든 쌍, 아니면 지금 쌍만 서버 조건을 새로 맞춥니다.
 function syncAlarm(all){
@@ -1076,7 +1132,7 @@ showAlarmSet();loadSideZ();
   if(alarmSub){try{const {alerts}=await pushApi('mine',{endpoint:alarmSub.endpoint});onPairs=new Set(alerts.map(a=>a.pair))}catch(e){return drawAlarm('알림 상태를 확인하지 못했어요. 잠시 뒤 다시 열어 주세요.')}}
   drawAlarm();syncAlarm(true);
   // 알림 서버가 % 단위를 아는 새 버전인지 확인합니다(모르면 배포 전까지 갭 점수로 알린다고 안내).
-  pushApi('key').then(j=>{srvPct=Array.isArray(j.units)&&j.units.includes('pct');drawAlarm()}).catch(()=>{});
+  pushApi('key').then(j=>{srvPct=Array.isArray(j.units)&&j.units.includes('pct');srvRules=j.rules===true;drawAlarm()}).catch(()=>{});
 })();
 /* ---------- 자동매매(모의) ----------
    알림 서버(Worker)가 1분마다 세 쌍의 '평소 대비 가격 차이 %'를 보고, 진입 기준을 넘은 쌍 중 가장 많이 벌어진 쌍 하나에 모의 진입합니다.

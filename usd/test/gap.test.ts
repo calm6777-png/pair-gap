@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agreeZ, latestGapZ, nextAlert, type Bar, type Side } from "../src/lib/gap.ts";
+import { agreeZ, latestGapZ, nextAlert, nextLadder, type Bar, type Ladder, type Side } from "../src/lib/gap.ts";
 
 const H = 3600e3;
 const bars = (closes: number[], start = 0): Bar[] => closes.map((c, i) => ({ t: start + i * H, c }));
@@ -84,4 +84,31 @@ test("가격 차이 % 알림: 재알림 간격을 단위에 맞게(gap)", () => 
   assert.deepEqual(nextAlert("h", 1.2, 1.5, 1.4, 1.5 / 4), { side: "h", alert: null });
   assert.deepEqual(nextAlert("h", 1.1, 1.5, 1.4, 1.5 / 4), { side: null, alert: null });
   assert.deepEqual(nextAlert(null, 1.5, 1.5, 0.3, 1.5 / 4), { side: "h", alert: "h" });
+});
+
+test("단계 알림: 새 단계를 넘을 때마다 한 번씩, 건너뛰면 가장 높은 단계 하나만", () => {
+  const lv = [1.5, 2, 2.5, 3];
+  let st: Ladder = { s: null, k: 0 };
+  const run = (z: number) => {
+    const r = nextLadder(st, z, lv, 0.3, 1.5 / 4);
+    st = r.st;
+    return r.alert && `${r.alert.side}${r.alert.level}`;
+  };
+  assert.deepEqual([1.0, 1.6, 1.7, 2.05, 1.9, 2.6, 3.4, 3.1].map(run), [null, "h1.5", null, "h2", null, "h2.5", "h3", null]);
+  // 2.5 밑(2.4)으로 내려오면 3단계를 다시 알릴 수 있고, 2 밑(1.8)이면 2.5단계도
+  assert.deepEqual([2.4, 3.05, 1.8, 2.6].map(run), [null, "h3", null, "h2.5"]);
+  // 첫 단계 밑이어도 재알림 기준(0.3) 안으로 돌아오기 전에는 1.5를 다시 알리지 않음
+  assert.deepEqual([1.0, 1.6, 0.2, 1.6].map(run), [null, null, null, "h1.5"]);
+  // 반대쪽으로 넘어가면 바로 그쪽 단계. 한 번에 건너뛰면 가장 높은 단계 하나
+  assert.deepEqual([-2.7, -2.9, -3.2].map(run), ["s2.5", null, "s3"]);
+  assert.deepEqual(st, { s: "s", k: 4 });
+});
+
+test("단계 알림: 한 단계짜리는 예전 알림(nextAlert)과 같게 움직임", () => {
+  let a: Ladder = { s: null, k: 0 }, b: Side = null;
+  for (const z of [0, 2.1, 2.5, 1.6, 0.4, 2.0, -1.0, -2.2, -0.3, 2.3]) {
+    const x = nextLadder(a, z, [2], 0.5), y = nextAlert(b, z, 2, 0.5);
+    assert.equal(x.alert?.side ?? null, y.alert, `z=${z}`);
+    (a = x.st), (b = y.side);
+  }
 });
