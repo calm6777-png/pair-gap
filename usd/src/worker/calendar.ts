@@ -1,4 +1,4 @@
-// 앞으로 일주일 경제지표 일정. 원화에 영향이 큰 미국·중국 위주로 거릅니다.
+// 최근 발표 결과와 앞으로 일주일 경제지표 일정. 원화에 영향이 큰 미국·중국 위주로 거릅니다.
 // FXStreet 일정 API를 먼저 쓰고, 안 되면 Forex Factory 주간 JSON으로 대신합니다
 // (Forex Factory는 Cloudflare 서버에서 오는 요청을 429로 막습니다).
 
@@ -10,11 +10,15 @@ export interface CalendarEvent {
   titleKo: string | null;
   impact: "High" | "Medium";
   forecast: string;
-  previous: string;
+  previous: string; // 수정치가 있으면 수정치
+  actual: string; // 아직 발표 전이거나 발언처럼 값이 없는 일정은 ""
+  surprise: -1 | 0 | 1 | null; // 발표값이 예상(없으면 이전)보다 낮음·같음·높음
 }
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36";
-const BEFORE = 6 * 3600_000; // 지난 6시간 일정까지 보여 줌(결과 확인용)
+const BEFORE = 10 * 86400_000; // 연휴가 껴도 최근 발표 3번이 들어오도록 넉넉히 받습니다
+const RESULTS = 3; // 결과를 보여 줄 최근 발표 시각 수
+const WAIT = 2 * 3600_000; // 발표 시각이 지났는데 값이 아직 없는 일정을 남겨 두는 시간
 const AHEAD = 8 * 86400_000;
 
 const COUNTRY_KO: Record<string, string> = { USD: "미국", CNY: "중국", JPY: "일본", EUR: "유로존", KRW: "한국" };
@@ -50,7 +54,11 @@ const TITLE_KO: [RegExp, string][] = [
   [/^PPI y\/y|^Producer Price Index \(YoY\)/, "생산자물가(전년비)"],
   [/^Core PCE Price Index m\/m|^Core Personal Consumption Expenditures - Price Index \(MoM\)/, "근원 PCE 물가(전월비)"],
   [/^Core Personal Consumption Expenditures - Price Index \(YoY\)/, "근원 PCE 물가(전년비)"],
-  [/^Personal Consumption Expenditures - Price Index/, "PCE 물가"],
+  [/^Personal Consumption Expenditures - Price Index \(MoM\)/, "PCE 물가(전월비)"],
+  [/^Personal Consumption Expenditures - Price Index \(YoY\)/, "PCE 물가(전년비)"],
+  [/^Core Personal Consumption Expenditures \(QoQ\)/, "근원 PCE 물가(전분기비)"],
+  [/^Personal Consumption Expenditures Prices \(QoQ\)/, "PCE 물가(전분기비)"],
+  [/^Gross Domestic Product Price Index/, "GDP 물가지수"],
   [/UoM 1-year .*Inflation Expectation/, "미시간대 1년 기대인플레이션"],
   [/UoM 5-year .*Inflation Expectation/, "미시간대 5년 기대인플레이션"],
   [/UoM .*Inflation Expectation/, "미시간대 기대인플레이션"],
@@ -87,9 +95,11 @@ const TITLE_KO: [RegExp, string][] = [
   [/^Housing Starts/, "주택착공"],
   [/^Building Permits/, "건축허가"],
   [/^Existing Home Sales/, "기존주택 판매"],
+  [/^New Home Sales Change \(MoM\)/, "신규주택 판매(전월비)"],
   [/^New Home Sales/, "신규주택 판매"],
   [/^Pending Home Sales/, "잠정주택 판매"],
   [/^Industrial Production/, "산업생산"],
+  [/^Chicago (PMI|Purchasing Managers)/, "시카고 PMI"],
   [/^Philly Fed Manufacturing Index|^Philadelphia Fed Manufacturing/, "필라델피아 연은 제조업지수"],
   [/^Empire State Manufacturing Index|^NY Empire State Manufacturing/, "뉴욕 연은 제조업지수"],
   [/^Personal Income/, "개인소득"],
@@ -110,7 +120,9 @@ const TITLE_KO: [RegExp, string][] = [
   [/^BoJ Monetary Policy Statement/, "일본은행 성명서"],
   [/^BoJ Press Conference/, "일본은행 기자회견"],
   [/^BoJ Governor .* speech/, "일본은행 총재 발언"],
-  [/^Tokyo (CPI|Consumer Price Index)/, "도쿄 소비자물가"],
+  [/^Tokyo CPI ex Food, Energy/, "도쿄 근원 물가(식품·에너지 제외)"],
+  [/^Tokyo (Core CPI|CPI ex Fresh Food)/, "도쿄 근원 물가(신선식품 제외)"],
+  [/^Tokyo (CPI|Consumer Price Index)/, "도쿄 소비자물가(전년비)"],
   [/^Tankan/, "단칸 지수"],
   [/^Main Refinancing Rate|^ECB Main Refinancing Operations Rate/, "ECB 금리 결정"],
   [/^ECB Rate On Deposit Facility/, "ECB 예금금리"],
@@ -136,7 +148,7 @@ function keep(country: string, impact: string, time: number, now: number): boole
   return !!MIN_IMPACT[country]?.includes(impact) && Number.isFinite(time) && time >= now - BEFORE && time <= now + AHEAD;
 }
 
-function event(country: string, title: string, impact: string, time: number, forecast: string, previous: string): CalendarEvent {
+function event(country: string, title: string, impact: string, time: number, forecast: string, previous: string, actual = "", surprise: CalendarEvent["surprise"] = null): CalendarEvent {
   return {
     time,
     country,
@@ -146,6 +158,8 @@ function event(country: string, title: string, impact: string, time: number, for
     impact: impact as "High" | "Medium",
     forecast,
     previous,
+    actual,
+    surprise,
   };
 }
 
@@ -156,6 +170,8 @@ interface FxsEvent {
   name: string;
   countryCode: string;
   volatility: string;
+  actual: number | null;
+  revised: number | null;
   consensus: number | null;
   previous: number | null;
   unit: string | null;
@@ -188,7 +204,11 @@ async function fromFxstreet(now: number): Promise<CalendarEvent[]> {
     .map((e) => {
       const country = FXS_COUNTRY[e.countryCode] ?? e.countryCode;
       const impact = e.volatility === "HIGH" ? "High" : "Medium";
-      return event(country, e.name, impact, Date.parse(e.dateUtc), fxsValue(e.consensus, e.unit, e.potency), fxsValue(e.previous, e.unit, e.potency));
+      const text = (v: number | null) => fxsValue(v, e.unit, e.potency);
+      const previous = e.revised ?? e.previous;
+      const base = e.consensus ?? previous;
+      const surprise = e.actual == null || base == null ? null : (Math.sign(e.actual - base) as -1 | 0 | 1);
+      return event(country, e.name, impact, Date.parse(e.dateUtc), text(e.consensus), text(previous), text(e.actual), surprise);
     })
     .filter((e) => keep(e.country, e.impact, e.time, now));
 }
@@ -225,12 +245,21 @@ async function fromForexFactory(now: number): Promise<CalendarEvent[]> {
   return out;
 }
 
+// 값이 나온 최근 발표 시각 3번(같은 시각에 나온 지표는 모두)과 앞으로의 일정 30개만 남깁니다.
+export function pickEvents(events: CalendarEvent[], now: number): CalendarEvent[] {
+  const sorted = [...events].sort((a, b) => a.time - b.time);
+  const times = [...new Set(sorted.filter((e) => e.time <= now && e.actual).map((e) => e.time))].slice(-RESULTS);
+  const numeric = (e: CalendarEvent) => !!(e.actual || e.forecast || e.previous);
+  const past = sorted.filter((e) => times.includes(e.time) && numeric(e));
+  const next = sorted.filter((e) => !past.includes(e) && !e.actual && e.time >= now - (numeric(e) ? WAIT : WAIT / 4)).slice(0, 30);
+  return [...past, ...next].sort((a, b) => a.time - b.time);
+}
+
 export async function fetchCalendar(now = Date.now()): Promise<CalendarEvent[]> {
   const failures: string[] = [];
   for (const source of [fromFxstreet, fromForexFactory]) {
     try {
-      const events = await source(now);
-      return events.sort((a, b) => a.time - b.time).slice(0, 30);
+      return pickEvents(await source(now), now);
     } catch (e) {
       failures.push(e instanceof Error ? e.message : String(e));
     }

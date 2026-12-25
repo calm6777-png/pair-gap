@@ -1,7 +1,8 @@
 // 화면: 시세를 받아 브라우저에서 전망을 계산하고 그립니다.
 import * as ind from "../lib/indicators.ts";
-import { KST, kstMinutes, type Bar } from "../lib/market.ts";
-import { ALL_SYMBOLS, SIGNAL, buildOutlook, fmt, signed, type MarketData, type Outlook } from "../lib/outlook.ts";
+import { marketState } from "../lib/holidays.ts";
+import { KST, type Bar } from "../lib/market.ts";
+import { ALL_SYMBOLS, buildOutlook, fmt, signed, type MarketData, type Outlook } from "../lib/outlook.ts";
 
 // public/vendor/lightweight-charts.standalone.production.js 가 전역으로 올려 둡니다.
 declare const LightweightCharts: any;
@@ -18,6 +19,8 @@ interface CalendarEvent {
   impact: "High" | "Medium";
   forecast: string;
   previous: string;
+  actual?: string;
+  surprise?: -1 | 0 | 1 | null;
 }
 
 interface NewsItem {
@@ -28,7 +31,7 @@ interface NewsItem {
 }
 
 const LIVE_EVERY = 60_000;
-const SIDE_EVERY = 10 * 60_000;
+const SIDE_EVERY = 5 * 60_000; // 발표 결과가 나오면 곧 보이도록
 const HIST_TTL = 30 * 60_000;
 
 // 시세·일정·뉴스 중계(/api/*)는 Cloudflare Worker에 있습니다. GitHub Pages에서 열었을 때만 그 주소로 보내고,
@@ -39,7 +42,7 @@ const state = {
   hist: null as Raw | null,
   histAt: 0,
   outlook: null as Outlook | null,
-  tf: "D" as TF,
+  tf: "15" as TF,
   loading: false,
   lastLoad: 0,
   lastSide: 0,
@@ -120,162 +123,27 @@ async function loadSide() {
 // ---------- 그리기 ----------
 
 function render(o: Outlook) {
-  renderHero(o);
-  renderLevels(o);
-  renderFactors(o);
-  renderMarkets(o);
+  renderNow(o);
   renderChart(o, false);
   if (state.calendar) renderCalendar(state.calendar);
 }
 
-function marketState(): string {
-  const now = Date.now() / 1000;
-  const m = kstMinutes(now);
-  const dow = new Date((now + KST) * 1000).getUTCDay();
-  if (dow === 0 || dow === 6) return "주말";
-  if (m < 8 * 60 + 45) return "개장 전";
-  if (m < 15 * 60 + 45) return "주간장 중";
-  return "주간장 마감";
-}
-
-const SEGMENTS = ["강한 하락", "하락", "중립", "상승", "강한 상승"];
-
-function segmentOf(v: number) {
-  if (v <= -50) return 0;
-  if (v <= -SIGNAL) return 1;
-  if (v < SIGNAL) return 2;
-  if (v < 50) return 3;
-  return 4;
-}
-
-function renderHero(o: Outlook) {
+function renderNow(o: Outlook) {
   const ref = o.krw.ref!;
   const sc = o.score;
-  const seg = segmentOf(sc.value);
-  const segTone = seg < 2 ? "down" : seg > 2 ? "up" : "flat";
-  const r = o.range;
-
   const bt = sc.backtest;
-  const baseline = Math.max(bt.baseUpRate, 1 - bt.baseUpRate);
-  const reliable = bt.hitRate > baseline + 0.03;
-  const names = (list: typeof sc.factors) => list.slice(0, 2).map((f) => f.name.replace(/\(.*\)/, "")).join(", ");
-  const ups = sc.factors.filter((f) => f.contribution >= 3).sort((a, b) => b.contribution - a.contribution);
-  const downs = sc.factors.filter((f) => f.contribution <= -3).sort((a, b) => a.contribution - b.contribution);
-  const why = [
-    downs.length ? `<span>내리는 힘 <b>${esc(names(downs))}</b></span>` : "",
-    ups.length ? `<span>올리는 힘 <b>${esc(names(ups))}</b></span>` : "",
-    finite(bt.hitRate) && bt.signals >= 15
-      ? `<span>과거 적중률 <b>${(bt.hitRate * 100).toFixed(0)}%</b>${reliable ? "" : " · 참고용"}</span>`
-      : "",
-  ].join("");
-
-  $("hero").innerHTML = `
-    <div class="hero-price">
-      <div class="k">달러/원 <span class="chip">${esc(marketState())}</span></div>
+  const hit = finite(bt.hitRate) && bt.signals >= 15 ? `<div class="k2">과거 적중률 ${(bt.hitRate * 100).toFixed(0)}%</div>` : "";
+  $("now").innerHTML = `
+    <div>
+      <div class="k">달러/원 <span class="chip">${esc(marketState(Date.now()))}</span></div>
       <div class="price num">${fmt(o.krw.price, 2)}</div>
-      <div class="chg ${tone(Number(ref.diff.toFixed(1)))}">${arrow(ref.diff)} ${fmt(Math.abs(ref.diff), 1)}원 (${signed(ref.pct, 2)}%)<span class="sub">${esc(ref.label)} 대비</span></div>
+      <div class="chg ${tone(Number(ref.diff.toFixed(1)))}" title="${esc(ref.label)} 대비">${arrow(ref.diff)} ${fmt(Math.abs(ref.diff), 1)}원 (${signed(ref.pct, 2)}%)</div>
     </div>
-    <div class="hero-signal">
+    <div class="now-r">
       <div class="k">오늘의 방향</div>
-      <div class="signal-label ${sc.tone}">${esc(sc.label.replace(" · 방향성 약함", ""))}<small>${signed(sc.value, 0)}점</small></div>
-      <div class="meter" role="img" aria-label="${esc(SEGMENTS[seg])} 구간">${SEGMENTS.map((_, i) => `<span class="${i === seg ? `on ${segTone}` : ""}"></span>`).join("")}</div>
-      <div class="meter-labels"><span>하락</span><span>중립</span><span>상승</span></div>
-    </div>
-    <div class="hero-band">
-      <div class="k">오늘 예상 범위</div>
-      <div class="band-nums num">${fmt(r.low, 1)}<span class="tilde">~</span>${fmt(r.high, 1)}</div>
-      <div class="band-sub sub">하루 평균 변동폭 ${fmt(r.atr, 1)}원 · ${esc(r.baseLabel)} ${fmt(r.base, 1)} 기준</div>
-    </div>
-    ${why ? `<div class="why">${why}</div>` : ""}`;
-}
-
-const LEVEL_NAMES: Record<string, string> = {
-  "2차 저항(R2)": "2차 저항",
-  "1차 저항(R1)": "1차 저항",
-  "피벗(P)": "피벗",
-  "1차 지지(S1)": "1차 지지",
-  "2차 지지(S2)": "2차 지지",
-  "20일선": "20일 이동평균",
-  "20일 고점": "20일 고점",
-  "20일 저점": "20일 저점",
-};
-
-function renderLevels(o: Outlook) {
-  const price = o.krw.price;
-  const rows: string[] = [];
-  let placed = false;
-  const now = `<div class="row lv now"><span class="name">현재가</span><span class="r">${fmt(price, 1)}</span><span></span></div>`;
-  for (const l of o.range.levels.filter((x) => x.name in LEVEL_NAMES)) {
-    if (!placed && l.value < price) {
-      rows.push(now);
-      placed = true;
-    }
-    rows.push(
-      `<div class="row lv ${l.value >= price ? "res" : "sup"}"><span class="name">${esc(LEVEL_NAMES[l.name])}</span><span class="r">${fmt(l.value, 1)}</span><span class="r dist">${signed(l.value - price, 1)}</span></div>`,
-    );
-  }
-  if (!placed) rows.push(now);
-  $("levels").innerHTML = `
-    <div class="panel-head"><h2>주요 가격대</h2><span class="sub">현재가와의 거리(원)</span></div>
-    ${rows.join("")}`;
-}
-
-function renderFactors(o: Outlook) {
-  const rows = o.score.factors
-    .map(
-      (f) => `
-      <details class="frow">
-        <summary>
-          <span class="name">${esc(f.name.replace(/\(.*\)/, ""))}</span>
-          <span class="dbar"><b class="${f.score >= 0 ? "pos" : "neg"}" style="width:${(Math.abs(f.score) * 50).toFixed(1)}%"></b></span>
-          <span class="pts ${tone(Math.round(f.contribution))}">${signed(f.contribution, 0)}</span>
-        </summary>
-        <p>${esc(f.detail)} · 비중 ${Math.round(f.weight * 100)}%</p>
-      </details>`,
-    )
-    .join("");
-  $("factors").innerHTML = `
-    <div class="panel-head"><h2>점수 구성</h2><span class="sub">누르면 근거</span></div>
-    ${rows}`;
-}
-
-function chgText(kind: string, chg: number) {
-  if (kind === "bp") return `${signed(chg, 1)}bp`;
-  if (kind === "lvl") return `${signed(chg, 2)}`;
-  return `${signed(chg, 2)}%`;
-}
-
-// 색은 화면에 보이는 반올림 값을 따릅니다(0.00%가 파랗게 보이지 않도록).
-function chgSpan(kind: string, chg: number) {
-  const shown = Number(chg.toFixed(kind === "bp" ? 1 : 2));
-  return `<span class="${tone(shown)}">${chgText(kind, chg)}</span>`;
-}
-
-function priceText(kind: string, v: number, dp: number) {
-  return kind === "bp" ? `${fmt(v, dp)}%` : fmt(v, dp);
-}
-
-function renderMarkets(o: Outlook) {
-  const ov = o.overnight;
-  let implied = "";
-  if (ov) {
-    const gap = ov.actual - ov.implied;
-    const same = Math.abs(gap) < Math.max(1.5, o.range.atr * 0.15);
-    implied = `<div class="implied">
-      <span>주변 시장으로 본 예상 <b class="${tone(Number(ov.implied.toFixed(1)))}">${signed(ov.implied, 1)}원</b></span>
-      <span>실제 <b class="${tone(Number(ov.actual.toFixed(1)))}">${signed(ov.actual, 1)}원</b></span>
-      <span>${same ? "예상과 비슷" : gap < 0 ? "원화가 따로 강함" : "원화가 따로 약함"}</span>
+      <div class="signal-label ${sc.tone}">${esc(sc.label.replace(" · 방향성 약함", ""))}</div>
+      ${hit}
     </div>`;
-  }
-  const rows = o.markets
-    .map(
-      (m) =>
-        `<div class="row mk"><span>${esc(m.name)}</span><span class="r">${priceText(m.kind, m.price, m.dp)}</span><span class="r">${chgSpan(m.kind, m.chg1d)}</span></div>`,
-    )
-    .join("");
-  $("markets").innerHTML = `
-    <div class="panel-head"><h2>주변 시장</h2><span class="sub">${esc(o.krw.ref?.label ?? "")} 이후</span></div>
-    ${implied}${rows}`;
 }
 
 const weekday = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", weekday: "short" });
@@ -286,25 +154,71 @@ function whenText(ms: number) {
   return `${day} ${timeFmt.format(ms)}`;
 }
 
+const DOT = '<i class="dot" role="img" aria-label="중요"></i>';
+
+function pastText(ms: number) {
+  const today = dayKey.format(ms) === dayKey.format(Date.now());
+  return `${today ? "오늘" : dayKey.format(ms).slice(5).replace("-", "/")} ${timeFmt.format(ms)}`;
+}
+
+function resultRow(e: CalendarEvent, first: boolean) {
+  const base = e.forecast ? "예상" : "이전";
+  const cmp = !e.actual ? (Date.now() - e.time < 2 * 3600_000 ? "발표값 대기" : "발표값 없음") : e.surprise == null ? "" : base + (e.surprise > 0 ? "보다 높음" : e.surprise < 0 ? "보다 낮음" : "과 같음");
+  const refs = [e.forecast && `예상 ${e.forecast}`, e.previous && `이전 ${e.previous}`].filter(Boolean).map(esc).join("<br>");
+  return `<div class="row ev res">
+      <span class="when">${first ? esc(pastText(e.time)) : ""}</span>
+      <span class="what">${e.impact === "High" ? DOT : ""}${esc(e.titleKo ?? e.title)}<small>${esc([e.countryKo, cmp].filter(Boolean).join(" · "))}</small></span>
+      <span class="fc"><b>${esc(e.actual || "–")}</b><small>${refs}</small></span>
+    </div>`;
+}
+
+// 같은 시각에 나온 지표는 값이 나온 것·중요한 것·예상치가 있는 것 순으로 하나만 보이고 나머지는 접어 둡니다.
+function resultsHTML(events: CalendarEvent[], open: Set<string>) {
+  const groups = new Map<number, CalendarEvent[]>();
+  for (const e of events) groups.set(e.time, [...(groups.get(e.time) ?? []), e]);
+  const rank = (e: CalendarEvent) => (e.actual ? 4 : 0) + (e.impact === "High" ? 2 : 0) + (e.forecast ? 1 : 0);
+  return [...groups.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .slice(0, 3)
+    .map(([time, list]) => {
+      const [top, ...rest] = [...list].sort((a, b) => rank(b) - rank(a));
+      const more = rest.length
+        ? `<details class="more" data-time="${time}"${open.has(String(time)) ? " open" : ""}><summary>같은 시각 ${rest.length}개 더</summary>${rest.map((e) => resultRow(e, false)).join("")}</details>`
+        : "";
+      return resultRow(top, true) + more;
+    })
+    .join("");
+}
+
 function renderCalendar(events: CalendarEvent[] | null) {
   const el = $("calendar");
-  const head = `<div class="panel-head"><h2>다가오는 일정</h2><span class="sub">한국 시간</span></div>`;
+  const head = (title: string, cls = "") => `<div class="panel-head${cls}"><h2>${title}</h2><span class="sub">한국 시간</span></div>`;
   if (!events) {
-    el.innerHTML = `${head}<p class="empty">일정을 불러오지 못했습니다.</p>`;
+    el.innerHTML = `${head("발표 결과와 일정")}<p class="empty">일정을 불러오지 못했습니다.</p>`;
     return;
   }
-  const upcoming = events.filter((e) => e.time >= Date.now() - 30 * 60_000).slice(0, 8);
+  // 1분마다 다시 그려도 펼쳐 둔 묶음은 그대로 둡니다.
+  const open = new Set([...el.querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.dataset.time ?? ""));
+  const now = Date.now();
+  const doneTimes = new Set(events.filter((e) => e.actual && e.time <= now).map((e) => e.time));
+  const done = events.filter((e) => doneTimes.has(e.time) && (e.actual || e.forecast || e.previous));
+  const upcoming = events.filter((e) => !done.includes(e)).slice(0, 8);
   const rows = upcoming
     .map((e) => {
       const fc = e.forecast ? `예상 ${e.forecast}` : e.previous ? `이전 ${e.previous}` : "";
+      const waiting = e.time <= now && fc ? " · 발표값 대기" : "";
       return `<div class="row ev">
           <span class="when">${esc(whenText(e.time))}</span>
-          <span class="what">${e.impact === "High" ? '<i class="dot" title="중요" aria-label="중요"></i>' : ""}${esc(e.titleKo ?? e.title)}<small>${esc(e.countryKo)}</small></span>
+          <span class="what">${e.impact === "High" ? DOT : ""}${esc(e.titleKo ?? e.title)}<small>${esc(e.countryKo + waiting)}</small></span>
           <span class="fc">${esc(fc)}</span>
         </div>`;
     })
     .join("");
-  el.innerHTML = head + (rows || '<p class="empty">앞으로 일주일 안에 큰 일정이 없습니다.</p>');
+  el.innerHTML =
+    head("최근 발표 결과") +
+    (resultsHTML(done, open) || '<p class="empty">발표 결과를 받지 못했습니다.</p>') +
+    head("다가오는 일정", " next") +
+    (rows || '<p class="empty">앞으로 일주일 안에 큰 일정이 없습니다.</p>');
 }
 
 function ago(ms: number) {
@@ -336,9 +250,11 @@ function renderNews(items: NewsItem[] | null) {
 // ---------- 차트 ----------
 
 let chart: any = null;
-let series: Record<"candle" | "ma20" | "ma60" | "bbU" | "bbL", any> | null = null;
+let series: Record<"candle" | "ma20" | "ma60" | "bbU" | "bbL" | "range", any> | null = null;
 let pivotLines: any[] = [];
 let shownTf: TF | null = null;
+let band: { low: number; high: number } | null = null; // 차트에 그린 오늘 예상 범위(없으면 null)
+const RANGE_FILL = "rgba(137, 135, 129, 0.22)";
 
 function cssVar(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -349,8 +265,9 @@ function chartOptions() {
     layout: { background: { type: "solid", color: cssVar("--surface") }, textColor: cssVar("--muted"), fontFamily: cssVar("--font"), fontSize: 12 },
     grid: { vertLines: { color: cssVar("--grid") }, horzLines: { color: cssVar("--grid") } },
     rightPriceScale: { borderColor: cssVar("--axis") },
-    timeScale: { borderColor: cssVar("--axis"), timeVisible: true, secondsVisible: false, rightOffset: 3 },
+    timeScale: { borderColor: cssVar("--axis"), timeVisible: true, secondsVisible: false },
     crosshair: { mode: 0 },
+    handleScroll: { vertTouchDrag: false }, // 휴대폰에서 차트 위를 위아래로 밀면 화면이 스크롤되게
     localization: { locale: "ko-KR", dateFormat: "yy.MM.dd", priceFormatter: (p: number) => fmt(p, 1) },
   };
 }
@@ -364,6 +281,14 @@ function applySeriesColors() {
   series.ma60.applyOptions({ color: cssVar("--ma60") });
   series.bbU.applyOptions({ color: cssVar("--band") });
   series.bbL.applyOptions({ color: cssVar("--band") });
+  series.range.applyOptions({
+    topFillColor1: RANGE_FILL,
+    topFillColor2: RANGE_FILL,
+    topLineColor: cssVar("--muted"),
+    bottomLineColor: cssVar("--muted"),
+    bottomFillColor1: "transparent",
+    bottomFillColor2: "transparent",
+  });
   for (const l of pivotLines) l.applyOptions({ color: cssVar("--pivot"), axisLabelColor: cssVar("--pivot"), axisLabelTextColor: cssVar("--surface") });
 }
 
@@ -373,6 +298,11 @@ function ensureChart(): boolean {
   chart = LightweightCharts.createChart($("chart"), { autoSize: true, ...chartOptions() });
   const line = { priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
   series = {
+    range: chart.addBaselineSeries({
+      ...line,
+      lineWidth: 1,
+      autoscaleInfoProvider: () => (band ? { priceRange: { minValue: band.low, maxValue: band.high } } : null),
+    }),
     bbU: chart.addLineSeries({ ...line, lineWidth: 1 }),
     bbL: chart.addLineSeries({ ...line, lineWidth: 1 }),
     ma60: chart.addLineSeries({ ...line, lineWidth: 2 }),
@@ -393,7 +323,7 @@ function showOHLC(bar: { open: number; high: number; low: number; close: number 
   const prev = lastBars[i - 1];
   const chg = prev ? (b.close / prev.close - 1) * 100 : NaN;
   const t = time ?? lastBars[i].time;
-  const when = typeof t === "string" ? t.replace(/-/g, ".") : new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ").replace(/-/g, ".");
+  const when = typeof t === "string" ? t.replace(/-/g, ".") : new Date(t * 1000).toISOString().slice(5, 16).replace("T", " ").replace(/-/g, ".");
   $("ohlc").innerHTML = `${esc(when)} · 시 ${fmt(b.open, 1)} 고 ${fmt(b.high, 1)} 저 ${fmt(b.low, 1)} 종 <b>${fmt(b.close, 1)}</b>${
     finite(chg) ? ` <span class="${tone(chg)}">(${signed(chg, 2)}%)</span>` : ""
   }`;
@@ -427,34 +357,50 @@ function renderChart(o: Outlook, tfChanged: boolean) {
   series!.bbU.setData(lineData(bb.upper));
   series!.bbL.setData(lineData(bb.lower));
 
+  // 오늘 예상 범위: 마지막 봉부터 오늘 16시까지. 일봉, 주말, 16시 이후에는 그리지 않습니다.
+  const now = new Date(Date.now() + KST * 1000);
+  const end = Date.parse(`${now.toISOString().slice(0, 10)}T16:00:00Z`) / 1000;
+  const lastTime = bars[bars.length - 1]?.time;
+  const rangeData: { time: number; value: number }[] = [];
+  if (typeof lastTime === "number" && lastTime < end && now.getUTCDay() % 6 !== 0) {
+    const step = tf === "60" ? 3600 : 900;
+    rangeData.push({ time: lastTime, value: o.range.high });
+    for (let t = (Math.floor(lastTime / step) + 1) * step; t <= end; t += step) rangeData.push({ time: t, value: o.range.high });
+  }
+  band = rangeData.length ? { low: o.range.low, high: o.range.high } : null;
+  series!.range.applyOptions({ baseValue: { type: "price", price: o.range.low } });
+  series!.range.setData(rangeData);
+
   // 오늘 피벗은 시간봉에서만 그립니다(일봉 6개월 화면에서는 한데 뭉쳐 읽기 어렵습니다).
   for (const l of pivotLines) series!.candle.removePriceLine(l);
   const pv = o.range.pivots;
   const levels = [
-    ["R2", pv.r2],
-    ["R1", pv.r1],
-    ["P", pv.p],
-    ["S1", pv.s1],
-    ["S2", pv.s2],
+    ["2차 저항", pv.r2],
+    ["1차 저항", pv.r1],
+    ["피벗", pv.p],
+    ["1차 지지", pv.s1],
+    ["2차 지지", pv.s2],
   ] as const;
+  const named = innerWidth > 520; // 휴대폰에서는 이름표가 봉을 가려 가격만 적습니다
   pivotLines =
-    tf === "D" ? [] : levels.map(([title, price]) => series!.candle.createPriceLine({ price, title, lineWidth: 1, lineStyle: 0, axisLabelVisible: true }));
+    tf === "D" ? [] : levels.map(([title, price]) => series!.candle.createPriceLine({ price, title: named ? title : "", lineWidth: 1, lineStyle: 0, axisLabelVisible: true }));
   applySeriesColors();
 
   if (tfChanged || shownTf !== tf) {
-    const show = tf === "D" ? 130 : tf === "60" ? 24 * 7 : 4 * 24 * 2;
-    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - show), to: bars.length + 2 });
+    const show = innerWidth > 700 ? 110 : tf === "D" ? 62 : 54;
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - show), to: bars.length + Math.max(0, rangeData.length - 1) + 1 });
     shownTf = tf;
   }
   showOHLC(null);
 
   const unit = tf === "D" ? "일선" : "봉 평균";
-  const sw = (color: string, text: string) => `<span><i style="background:${color}"></i>${text}</span>`;
+  const sw = (color: string, text: string, cls = "") => `<span><i class="${cls}" style="background:${color}"></i>${text}</span>`;
   $("chart-legend").innerHTML = [
+    band ? sw("rgba(137, 135, 129, 0.4)", "오늘 예상 범위", "box") : "",
     sw("var(--ma20)", `20${unit}`),
     sw("var(--ma60)", `60${unit}`),
     sw("var(--band)", "볼린저밴드"),
-    tf === "D" ? "" : sw("var(--pivot)", "오늘 피벗"),
+    tf === "D" ? "" : sw("var(--pivot)", "지지·저항"),
   ].join("");
 }
 

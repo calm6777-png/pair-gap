@@ -205,7 +205,7 @@ export default {
           return respond(request, body, plan === "hist" ? 900 : 30);
         }
         case "/api/calendar":
-          return respond(request, JSON.stringify(await cached("calendar", 3600, () => fetchCalendar())), 600);
+          return respond(request, JSON.stringify(await cached("calendar", 300, () => fetchCalendar())), 60);
         case "/api/news":
           return respond(request, JSON.stringify(await cached("news", 600, () => fetchNews())), 300);
         default:
